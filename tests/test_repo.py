@@ -60,16 +60,39 @@ def test_distribucion_coherente():
     for rel in dist["distribution_owned"]:
         assert (ROOT / rel).exists(), f"distribution_owned apunta a {rel}, que no existe"
     cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-    assert "hestia_guard" in cfg["plugins"]["enabled"]
+    assert {"hestia_guard", "hestia_lectora"} <= set(cfg["plugins"]["enabled"])
     assert cfg["skills"]["write_approval"] is True
     assert cfg["approvals"]["mode"] == "manual"
 
 
-def test_compose_solo_localhost():
+def test_contenido_ajeno_solo_en_la_lectora():
+    """La actuadora no lee web, correo, GitHub ni n8n; la lectora no tiene terminal, archivos ni memoria (ADR-0012)."""
+    actuadora = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    assert {"browser", "web"} <= set(actuadora["agent"]["disabled_toolsets"])
+    assert set(actuadora["mcp_servers"]) == {"homeassistant"}
+    lectora = yaml.safe_load((ROOT / "config" / "lectora" / "config.yaml").read_text(encoding="utf-8"))
+    assert lectora["platform_toolsets"]["api_server"] == ["web", *lectora["mcp_servers"]]
+    assert {"terminal", "file", "code_execution", "memory", "skills", "delegation", "cronjob"} <= set(
+        lectora["agent"]["disabled_toolsets"])
+    assert lectora["memory"]["memory_enabled"] is False
+    assert all(m["trust"] == "untrusted" for m in lectora["mcp_servers"].values())
+    # Con la web en la misma lectora, un MCP personal activo podría filtrar el correo (ADR-0012).
+    assert not any(m["enabled"] for m in lectora["mcp_servers"].values())
+
+
+def test_compose_puertos_y_redes():
+    """Solo publica lo que se usa desde fuera de Docker, en 127.0.0.1; Wyoming, donde diga HESTIA_VOZ_IP (ADR-0012)."""
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
-    for name, svc in compose["services"].items():
-        for port in svc.get("ports", []):
-            assert str(port).startswith("127.0.0.1:"), f"{name} publica {port} fuera de localhost"
+    servicios = compose["services"]
+    publican = {n for n, s in servicios.items() if s.get("ports")}
+    assert publican == {"hestia", "litellm", "google-workspace-proxy", "whisper", "piper", "openwakeword"}
+    for name in publican:
+        prefijo = "${HESTIA_VOZ_IP:-127.0.0.1}:" if name in ("whisper", "piper", "openwakeword") else "127.0.0.1:"
+        for port in servicios[name]["ports"]:
+            assert str(port).startswith(prefijo), f"{name} publica {port}"
+    assert servicios["hestia-sandbox"]["networks"] == ["sandbox"]
+    assert servicios["hestia-lectora"]["networks"] == ["lectora"]
+    assert servicios["google-workspace-mcp"]["networks"] == ["google"]
 
 
 def test_env_example_sin_secretos():

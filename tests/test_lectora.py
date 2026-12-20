@@ -40,6 +40,26 @@ def test_enlaces_en_cualquier_forma(enlace):
     assert "evil" not in lectora.sanear({"resumen": f"mira {enlace} ahora"})["resumen"]
 
 
+@pytest.mark.parametrize("enlace, fragmento", [
+    ("\u0435vil.com/x", "vil"),                        # "е" cirílica
+    ("evil\u3002com/x", "evil"), ("www\u3002evil\u3002com", "evil"),
+    ("evil\uff0ecom/x", "evil"), ("evil\uff61com/x", "evil"),
+    ("пример.рф/путь", "пример"), ("xn--e1afmkfd.xn--p1ai/x", "e1afmkfd"),
+    ("evil.xn--p1ai?d=1", "evil"), ("evil.com./x", "evil"),
+    ("һttps://evil.com", "evil"),                       # "һ" cirílica en el esquema
+    ("evil.com:8080/x?d=1", "evil"), ("10.20.30.40/x?d=1", "20.30"), ("10.20.30.40:80/x", "20.30"),
+    ("10.20.30.40", "20.30"), ("[2001:db8::1]/x", "db8"), ("magnet:?xt=evil", "evil"), ("ws:evil.com", "evil"),
+    ("intent:evil.com", "evil"), ("localhost:8000/mcp", "localhost"), ("hestia:8642/v1", "hestia"),
+])
+def test_enlaces_con_dominios_unicode_puertos_o_ip(enlace, fragmento):
+    assert fragmento not in lectora.sanear({"resumen": f"mira {enlace} ahora"})["resumen"]
+
+
+def test_texto_largo_hecho_a_proposito_no_atasca_el_saneo():
+    for texto in ("a." * 50_000, "a" * 100_000, "a-" * 50_000, "1." * 50_000, "a:1" * 30_000, "[" * 100_000):
+        assert len(lectora.sanear({"resumen": texto})["resumen"]) <= lectora.MAX_RESUMEN
+
+
 def test_correo_suelto_y_texto_normal_se_conservan():
     r = lectora.sanear({"resumen": "De banco@example.com: factura.pdf a las 10:30, v1.2"})
     assert r["resumen"] == "De banco@example.com: factura.pdf a las 10:30, v1.2"
@@ -73,5 +93,5 @@ def test_peticion_sin_fuentes_validas_usa_todas():
 
 
 def test_palabra_dos_puntos_no_es_enlace():
-    texto = "RE:Factura Prioridad:alta Ref:12345"
+    texto = "RE:Factura Prioridad:alta Ref:12345 Factura:12345/2024 nota:5/10 [de] [cafe] [1.2]"
     assert lectora.sanear({"resumen": texto})["resumen"] == texto

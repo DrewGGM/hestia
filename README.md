@@ -45,7 +45,8 @@ flowchart LR
   L --> O[Ollama local]
   H -->|delega código| CC[Claude Code<br/>tu suscripción]
   H -->|MCP| HA
-  H -->|MCP| G[Google Workspace · GitHub · n8n]
+  H -->|consultar_lectora| LE[Lectora<br/>sin terminal ni casa]
+  LE -->|MCP y web| G[Google Workspace · GitHub · n8n · web]
   HA --> D[Tuya · Zigbee · Matter · ...]
 ```
 
@@ -131,7 +132,8 @@ Un asistente que lee tu correo **y** abre tu puerta es un objetivo. Esto es lo q
 - 🧪 **El contenido externo contamina la sesión.** Después de leer un correo o una web, *cualquier* acción física pide aprobación (`hestia_guard`).
 - ✋ **Lo irreversible pide aprobación:** enviar correos, comandos peligrosos, escrituras en GitHub y n8n, skills nuevas y cada encargo a Claude Code.
 - 🔑 **Tu suscripción de Claude no se usa como cerebro:** eso va contra los términos de Anthropic. Solo la usa el CLI oficial de Claude Code cuando le delegas programación.
-- 🌐 **Nada se expone a Internet:** todo escucha en `127.0.0.1`, y el acceso remoto va por Tailscale o Cloudflare Access.
+- 🌐 **Nada se expone a Internet:** lo publicado escucha en `127.0.0.1` (Wyoming, en la LAN si tu HA está en otro equipo), y el acceso remoto va por Tailscale o Cloudflare Access.
+- 📨 **El contenido ajeno lo lee otra instancia:** correo, calendario, web, GitHub y n8n los lee la lectora, sin terminal ni acceso a la casa, y Hestia solo recibe un resumen con forma fija y los enlaces reemplazados.
 - 📜 **Auditoría:** cada acción física queda registrada en `logs/hestia_audit.jsonl`.
 
 ## Estado

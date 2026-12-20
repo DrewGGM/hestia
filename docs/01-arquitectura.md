@@ -42,6 +42,7 @@ flowchart TB
 
   subgraph Herramientas["5 · Herramientas (MCP)"]
     HA["Home Assistant<br/>MCP Server / plugin HA"]
+    LE["Instancia lectora<br/>solo web y MCP, sin casa"]
     GW["Google Workspace MCP<br/>Calendar · Gmail · Tasks"]
     GH["GitHub MCP"]
     N8N["n8n MCP"]
@@ -60,7 +61,9 @@ flowchart TB
   H --- SK & PL
   H --> R
   R --> OL & CL & OR
-  H --> HA & GW & GH & N8N
+  H --> HA
+  H -->|consultar_lectora| LE
+  LE --> GW & GH & N8N
   HA --> DEV
 ```
 
@@ -90,7 +93,7 @@ flowchart TB
 
 ### Nota de voz por Telegram: "¿qué tengo hoy?"
 1. El gateway de Hermes recibe el audio y lo transcribe con faster-whisper.
-2. Hestia activa la skill `briefing-diario` y consulta Calendar, Tasks y Gmail (solo lectura) por MCP.
+2. Hestia activa la skill `briefing-diario` y le pide a la lectora, con `consultar_lectora`, el calendario, las tareas y el correo.
 3. LiteLLM decide el modelo: el resumen va a Claude y el formateo a local.
 4. Responde en texto y, si quieres, en audio.
 
@@ -106,7 +109,8 @@ flowchart TB
 ```
 [PC/mini-PC: docker compose --profile local --profile voice]
   ├─ hermes (gateway) ─ litellm ─ ollama (GPU)
-  │    └─ SSH ─ hestia-sandbox (terminal, archivos, Claude Code, /workspace)
+  │    ├─ SSH ─ hestia-sandbox (terminal, archivos, Claude Code, /workspace)
+  │    └─ API ─ hestia-lectora (web, correo, calendario, GitHub, n8n; solo lectura)
   ├─ wyoming whisper/piper/openwakeword
   └─ home assistant (o uno existente en la red)
 Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)

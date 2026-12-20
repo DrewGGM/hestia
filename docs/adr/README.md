@@ -13,3 +13,4 @@
 | [0009](0009-switch-y-button.md) | Enchufes y botones piden confirmación, salvo los que el dueño lista |
 | [0010](0010-gateway-separado-del-agente.md) | La terminal del agente corre en un sandbox aparte del gateway |
 | [0011](0011-litellm-1-114.md) | LiteLLM v1.114.2, solo con sus claves, y healthchecks |
+| [0012](0012-lectora-y-redes.md) | La lectora en su propio contenedor, y redes que no se cruzan |

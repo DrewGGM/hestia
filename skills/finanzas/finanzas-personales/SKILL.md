@@ -11,11 +11,11 @@ metadata:
 
 ## Registro
 - "Gasté 45 mil en mercado" → `{fecha, monto: 45000, moneda, categoría: Mercado, medio, nota}`.
-- Guarda en la hoja o base que el usuario defina en `USER.md` (Google Sheets vía MCP de Workspace, o un CSV en la carpeta de datos de Hestia).
+- Guarda en la hoja o base que el usuario defina en `USER.md` (un CSV en la carpeta de datos de Hestia; escribir en Google Sheets todavía no está disponible).
 - **Foto de una factura:** extrae emisor, fecha, total e impuestos, confirma los datos con el usuario y después registra.
 
 ## Vencimientos
-Mantén en el calendario los pagos recurrentes (servicios, arriendo, tarjetas) y las fechas de impuestos que el usuario indique. Avisa **3 días antes y el mismo día**.
+Mantén como recordatorios de cron los pagos recurrentes (servicios, arriendo, tarjetas) y las fechas de impuestos que el usuario indique. Avisa **3 días antes y el mismo día**.
 
 ## Resumen mensual (cron, día 1)
 Gasto por categoría frente al presupuesto, las 3 categorías que más crecieron y los pagos pendientes del mes.

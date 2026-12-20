@@ -8,10 +8,10 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 |---|---|---|
 | **Inyección indirecta (promptware)** | Una invitación de calendario hace que Gemini encienda la caldera (arXiv 2508.12175) | `hestia_guard` marca el turno como contaminado y exige confirmación para cualquier acción física. Gmail se conecta en solo lectura. Separación lectora/actuadora en la fase 3 |
 | **Envenenamiento de memoria** | Instrucciones que se guardan en la memoria persistente y se activan más tarde | La memoria de Hermes se revisa en `MEMORY.md`. La skill `auditoria-memoria` se ejecuta cada semana |
-| **Panel expuesto a Internet** | Más de 40k instancias de OpenClaw expuestas porque el panel escuchaba en `0.0.0.0` | Ningún puerto se publica fuera de `127.0.0.1`. El acceso remoto pasa por Tailscale o Cloudflare Tunnel + Access |
+| **Panel expuesto a Internet** | Más de 40k instancias de OpenClaw expuestas porque el panel escuchaba en `0.0.0.0` | Los puertos se publican en `127.0.0.1`; solo Wyoming puede ir en la IP de la LAN, para un HA en otro equipo. El acceso remoto pasa por Tailscale o Cloudflare Tunnel + Access |
 | **Skills maliciosas** | Skill con backdoor en el primer puesto de ClawHub; campaña ClawHavoc con más de 1.184 skills | Solo skills de este repo o revisadas a mano. `skills.write_approval: true` |
 | **Secretos en texto plano** | Infostealers que robaron `openclaw.json` | `.env` fuera de git con permisos `600`. Opción SOPS+age (ver abajo). Tokens de alcance mínimo |
-| **Ejecución de comandos** | Agente que corre `rm -rf`, roba claves SSH o lee la clave del panel donde se aprueban las acciones | En Docker, la terminal y los archivos del agente corren en el contenedor **`hestia-sandbox`**, por SSH: sin los secretos ni el volumen del gateway, sin acceso al host salvo `/workspace` y sin ruta a LiteLLM ([ADR-0010](adr/0010-gateway-separado-del-agente.md)). En instalación nativa, usa `terminal.backend: docker`. Comandos peligrosos con aprobación manual |
+| **Ejecución de comandos** | Agente que corre `rm -rf`, roba claves SSH o lee la clave del panel donde se aprueban las acciones | En Docker, la terminal y los archivos del agente corren en el contenedor **`hestia-sandbox`**, por SSH: sin los secretos ni el volumen del gateway, sin acceso al host salvo `/workspace`, y por red solo llega a lo publicado que pide clave, a la vuelta de Google al autorizar y a Wyoming ([ADR-0010](adr/0010-gateway-separado-del-agente.md), [ADR-0012](adr/0012-lectora-y-redes.md)). En instalación nativa, usa `terminal.backend: docker`. Comandos peligrosos con aprobación manual |
 | **Abuso de la suscripción o del agente de código** | Un correo con instrucciones que terminan en un encargo a Claude Code, o Hermes usando el login de Claude Code como modelo | `auth.adopt_external_logins: false`. Delegar en Claude Code siempre pide aprobación y se **bloquea** en sesiones contaminadas. `claude-hestia` corre con entorno limpio y sin credenciales de push ([ADR-0005](adr/0005-modelos-y-suscripcion.md)) |
 | **Cualquiera cerca del micrófono** | ha-mcp con token admin expuesto a un satélite | Usuario no admin en HA. Cerraduras y alarma sin exponer. Acciones sensibles solo con scripts que confirman |
 | **Dependencias comprometidas** | LiteLLM 1.82.7/1.82.8 con malware en PyPI | Imágenes oficiales con **versión fijada**. Renovate/Dependabot para revisar cada actualización |
@@ -33,7 +33,9 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 - `mcp_servers.*.tools.include` en **lista blanca**.
 
 ### Red
-- Ningún puerto se publica fuera de `127.0.0.1`: el `docker-compose.yml` publica todo ahí.
+- Solo se publica lo que se usa desde fuera de Docker, en `127.0.0.1`: la API y la Webapp, LiteLLM y la vuelta de Google al autorizar. Wyoming se publica en `HESTIA_VOZ_IP` para Home Assistant. Ollama y el MCP de Google no se publican ([ADR-0012](adr/0012-lectora-y-redes.md)).
+- Redes separadas: la terminal del agente (`hestia-sandbox`) solo resuelve el gateway; la lectora, el gateway, LiteLLM y la puerta del MCP de Google, y el MCP solo su puerta. Docker deja llegar por IP a los puertos publicados desde cualquier red: por eso solo se publica lo que pide clave, y Wyoming.
+- La puerta del MCP de Google (`google-workspace-proxy`) exige `GOOGLE_WORKSPACE_MCP_KEY`, que solo tiene la lectora.
 - **VPS → casa:** Tailscale con ACL `tag:hestia → tag:ha:8123` y nada más.
 - **Webapp:** pide usuario y contraseña siempre (Hermes no la arranca sin inicio de sesión fuera de localhost). Para acceso remoto, además, Cloudflare Tunnel + **Access** con tu IdP.
 
@@ -58,7 +60,7 @@ Ver [`plugins/hestia_guard/`](../plugins/hestia_guard/). Hace cuatro cosas:
 ## Lista de verificación antes de exponer Hestia fuera de casa
 
 - [ ] `scripts/doctor.sh` sin errores (incluye que la terminal del agente esté en el sandbox).
-- [ ] Ningún puerto en `0.0.0.0` (`docker compose ps` y `ss -tlnp`).
+- [ ] Ningún puerto en `0.0.0.0` (`docker compose ps` y `ss -tlnp`), y `HESTIA_VOZ_IP` en `127.0.0.1` salvo que HA esté en otro equipo.
 - [ ] Usuario de HA no admin y sin cerraduras ni alarma expuestas.
 - [ ] Allowlist de Telegram configurada.
 - [ ] `skills.write_approval: true`.

@@ -49,8 +49,9 @@ memory:
 # ── Seguridad ──
 agent:
   # browser_exec ejecuta Python del agente dentro del gateway, fuera del sandbox de la terminal
-  # (ADR-0010). Para leer la web quedan web_search y web_extract.
-  disabled_toolsets: [browser]
+  # (ADR-0010). La web, el correo, el calendario, GitHub y n8n los lee la lectora: consultar_lectora
+  # (ADR-0006, ADR-0012).
+  disabled_toolsets: [browser, web]
 
 auth:
   # Hermes, por defecto, toma prestado el login de Claude Code (~/.claude) y de Codex si los encuentra.
@@ -72,6 +73,7 @@ approvals:
 plugins:
   enabled:
     - hestia_guard                 # confirmaciones y auditoría (plugins/hestia_guard)
+    - hestia_lectora               # consultar_lectora: resúmenes de la instancia lectora (plugins/hestia_lectora)
     - homeassistant                # se instala con: hermes plugins install homeassistant
 
 # ── Voz ──
@@ -112,7 +114,8 @@ platforms:
       cooldown_seconds: 60
 
 # ── Herramientas externas (MCP) ──
-# Actívalas por fase (enabled: true) cuando tengas las credenciales.
+# Aquí solo la casa. Google Workspace, GitHub y n8n traen contenido ajeno: van en la lectora
+# (config/lectora/config.yaml).
 mcp_servers:
   # Fase 2: MCP Server integrado de Home Assistant. Solo ve las entidades expuestas a Assist.
   homeassistant:
@@ -121,28 +124,3 @@ mcp_servers:
       Authorization: "Bearer ${HASS_TOKEN}"
     enabled: false
     timeout: 60
-
-  # Fase 3: Google Calendar, Gmail, Tasks y Drive (servicio google-workspace-mcp del compose)
-  google_workspace:
-    url: "${GOOGLE_WORKSPACE_MCP_URL}"
-    enabled: false
-    trust: untrusted               # toda herramienta de escritura (enviar correo, crear evento) pide aprobación
-    timeout: 120
-
-  # Fase 3: GitHub oficial (remoto), solo lectura
-  github:
-    url: "https://api.githubcopilot.com/mcp/"
-    headers:
-      Authorization: "Bearer ${GITHUB_PAT}"
-      X-MCP-Readonly: "true"
-      X-MCP-Toolsets: "repos,issues,pull_requests,actions"
-    enabled: false
-    trust: untrusted
-
-  # Fase 3: n8n (MCP de instancia, n8n ≥ 2.18)
-  n8n:
-    url: "${N8N_MCP_URL}"
-    headers:
-      Authorization: "Bearer ${N8N_MCP_TOKEN}"
-    enabled: false
-    trust: untrusted

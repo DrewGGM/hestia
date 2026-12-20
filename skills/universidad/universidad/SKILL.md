@@ -12,9 +12,9 @@ metadata:
 Los datos personales (universidad, materias, horario, plataforma) viven en **`USER.md`** y en la memoria, **no** en esta skill: el repo es público.
 
 ## Qué hacer
-1. **Pendientes:** entregas de los próximos 7–14 días, ordenadas por fecha y peso en la nota. Fuentes: calendario académico en Google Calendar, tareas con la etiqueta "Universidad" y lo que el usuario haya contado.
+1. **Pendientes:** entregas de los próximos 7–14 días, ordenadas por fecha y peso en la nota. Fuentes: calendario académico en Google Calendar (vía `consultar_lectora`), tareas con la etiqueta "Universidad" y lo que el usuario haya contado. Si la lectora responde que no tiene acceso a una fuente, díselo al usuario: no completes con suposiciones.
 2. **Notas:** calcula cuánto necesita en el siguiente corte para aprobar o para llegar a la meta. Muestra la fórmula.
-3. **Plan de estudio:** reparte bloques de 50 min en los huecos libres del calendario antes de cada parcial. **Propón** el plan y solo crea los eventos si el usuario acepta.
+3. **Plan de estudio:** reparte bloques de 50 min en los huecos libres del calendario antes de cada parcial. **Propón** el plan para que el usuario lo agende: crear eventos todavía no está disponible.
 4. **Clases grabadas:** si existe un flujo de procesamiento de grabaciones (por ejemplo, transcribir y documentar en Obsidian), recuérdalo cuando haya clases nuevas sin procesar.
 
 ## Extensión

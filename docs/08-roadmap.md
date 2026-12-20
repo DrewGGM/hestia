@@ -18,6 +18,7 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 - [ ] Skills: `briefing-diario`, `captura-rapida`
 - [x] Plugin `hestia_guard` activo, probado en CI dentro de Hermes con servidores MCP falsos (`tests/hermes`). La terminal y los archivos marcan la sesión; cerraduras, alarma, portones, gas y agua se confirman cada vez; enchufes y botones piden confirmación salvo los que liste el dueño (ADR-0008, ADR-0009)
 - [x] La terminal y los archivos del agente corren en `hestia-sandbox`, fuera del gateway: probado en CI que no alcanzan la clave del panel ni el volumen del gateway (ADR-0010)
+- [x] Solo se publican los puertos que se usan desde fuera de Docker, y las redes separan el sandbox, la lectora y el MCP de Google: probado en CI que desde el sandbox no se llega al MCP de Google, Ollama ni la lectora, y que la puerta del MCP pide clave. Wyoming queda al alcance como riesgo residual (ADR-0012)
 - [ ] Voice mode de Hermes en el PC ("Hey Hermes" mientras se entrena "Hey Hestia")
 
 ## Fase 2: Casa (semanas 2–3)
@@ -32,11 +33,12 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 
 ## Fase 3: Vida digital (semanas 3–5)
 **Meta:** agenda, correo, tareas, negocios, universidad y finanzas.
-- [ ] Google Workspace MCP (Calendar, Tasks, Gmail; escrituras con aprobación vía `trust: untrusted`)
-- [ ] GitHub MCP (solo lectura + issues) y n8n MCP
+- [ ] Google Workspace MCP en la lectora, solo lectura y detrás de una puerta con clave (hecho y probado con un servidor falso y con la imagen real sin cuenta; apagado hasta decidir cómo separarlo de la web, ADR-0012, y falta verificarlo con una cuenta real)
+- [ ] Escrituras en Google, GitHub y n8n (crear eventos, tareas y borradores; comentar issues; reintentar flujos) desde la actuadora, con aprobación
+- [ ] GitHub MCP (solo lectura) y n8n MCP en la lectora (configurados y apagados; falta verificarlos con cuentas reales)
 - [ ] Skills: `gestion-correo`, `universidad`, `finanzas-personales`, `estado-negocios`
 - [ ] Cron: briefing diario 7:00, resumen semanal y auditoría de memoria
-- [ ] Separación de privilegios: instancia lectora y actuadora (ADR-0004). Hecho: plugin `hestia_lectora` (ADR-0006) y el sandbox de la terminal (ADR-0010). Falta: el contenedor de la lectora
+- [x] Separación de privilegios: instancia lectora y actuadora (ADR-0004, ADR-0006, ADR-0012). La lectora corre en `hestia-lectora` solo con web y MCP; probado en CI con un modelo falso que Hermes solo le ofrece `web_search` y `web_extract`, y que Hestia le pregunta por `consultar_lectora`
 - [ ] Jev como clasificador de riesgo y complejidad (si hay acceso a la API)
 
 ## Fase 4: Voz premium y autonomía (semanas 5–8)
@@ -53,6 +55,7 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 - [ ] Backups de `~/.hermes` (memoria y skills) y de HA
 
 ## Ideas futuras
+- Endurecer la salida del sandbox: red `internal` sin salida directa y un proxy con lista de dominios permitidos (git, npm, Claude Code). Cerraría también el acceso a Wyoming (ADR-0012)
 - Visión: cámaras de HA con un modelo multimodal ("¿quién está en la puerta?")
 - Presencia por habitación (ESPresense) para que responda en el satélite más cercano
 - Integración con la plataforma EAM y la DIAN reutilizando las skills existentes del usuario

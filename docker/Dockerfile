@@ -20,7 +20,7 @@ RUN npm install -g --prefix /usr/local --allow-scripts=@anthropic-ai/claude-code
 RUN apt-get update \
  && apt-get install -y --no-install-recommends openssh-server \
  && rm -rf /var/lib/apt/lists/* \
- && install -d -o hermes -g hermes -m 700 /opt/sandbox-ssh
+ && install -d -o hermes -g hermes -m 700 /opt/sandbox-ssh /opt/lectora
 
 COPY --chmod=755 scripts/claude-hestia /usr/local/bin/claude-hestia
 COPY --chmod=644 docker/sshd_config /etc/ssh/hestia_sshd_config

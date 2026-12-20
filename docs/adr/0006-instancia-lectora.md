@@ -1,6 +1,6 @@
 # ADR-0006: La actuadora solo recibe resúmenes de la lectora
 
-- **Estado:** aceptada en parte (2026-12-20): el plugin está hecho y probado dentro de Hermes. Falta desplegar la instancia lectora.
+- **Estado:** aceptada (2026-12-20). La instancia lectora se despliega en el [ADR-0012](0012-lectora-y-redes.md).
 
 ## Contexto
 ADR-0004 separa dos instancias. La **lectora** lee lo que escribe cualquiera (correo, calendario, web, GitHub, n8n) y no tiene acceso a la casa. La **actuadora** controla la casa y nunca lee ese contenido. Faltaba decidir cómo hablan entre ellas sin que el texto de un correo llegue tal cual al modelo que puede abrir una puerta.
@@ -14,4 +14,4 @@ ADR-0004 separa dos instancias. La **lectora** lee lo que escribe cualquiera (co
 ## Consecuencias
 - ✅ Una inyección en un correo no puede llamar herramientas de la casa: la lectora no las tiene, y la actuadora recibe datos con forma fija y pide confirmación antes de actuar.
 - ⚠️ Un texto libre dentro de `resumen` o `detalle` todavía puede intentar convencer al modelo. Por eso se mantiene la contaminación de la sesión.
-- ⚠️ Pendiente: el contenedor de la lectora (perfil propio, sin herramientas de Home Assistant ni terminal, con los MCP de Workspace, GitHub y n8n), quitar esos MCP y las herramientas web de la actuadora, y activar `hestia_lectora` en `plugins.enabled`. Hasta entonces el plugin viaja con la distribución pero está apagado.
+- ✅ El contenedor `hestia-lectora`, la actuadora sin esos MCP ni las herramientas web, y `hestia_lectora` activo: [ADR-0012](0012-lectora-y-redes.md).

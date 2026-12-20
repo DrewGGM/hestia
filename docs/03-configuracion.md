@@ -83,16 +83,24 @@ Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto 
 - Para revocar el acceso: borra el token (`docker compose exec -u hermes hestia-sandbox rm /opt/data/secrets/claude_code_oauth_token`) y revócalo en claude.ai.
 
 ## Activar integraciones por fase
-En `config.yaml` → `mcp_servers`, cambia `enabled: false` a `true` cuando tengas las credenciales:
+Cambia `enabled: false` a `true` en `mcp_servers` cuando tengas las credenciales. Home Assistant va en `config.yaml`; lo que trae contenido ajeno va en la **lectora**, `config/lectora/config.yaml` ([ADR-0012](adr/0012-lectora-y-redes.md)). Los de la lectora quedan apagados por ahora: ver el paso 4 de *Autorizar tu cuenta de Google*.
 
-| Servidor | Fase | Requiere |
-|---|---|---|
-| `homeassistant` | 2 | `HASS_URL`, `HASS_TOKEN`, la integración MCP Server en HA |
-| `google_workspace` | 3 | profile `workspace`, `GOOGLE_OAUTH_*` |
-| `github` | 3 | `GITHUB_PAT` (fine-grained, solo lectura) |
-| `n8n` | 3 | MCP de instancia activado en n8n, `N8N_MCP_URL`, `N8N_MCP_TOKEN` |
+| Servidor | Dónde | Fase | Requiere |
+|---|---|---|---|
+| `homeassistant` | `config.yaml` | 2 | `HASS_URL`, `HASS_TOKEN`, la integración MCP Server en HA |
+| `google_workspace` | `config/lectora/config.yaml` | 3 | profile `workspace`, `GOOGLE_OAUTH_*`, `USER_GOOGLE_EMAIL`, `GOOGLE_WORKSPACE_MCP_KEY` |
+| `github` | `config/lectora/config.yaml` | 3 | `GITHUB_PAT` (fine-grained, solo lectura) |
+| `n8n` | `config/lectora/config.yaml` | 3 | MCP de instancia activado en n8n, `N8N_MCP_URL`, `N8N_MCP_TOKEN` |
 
-`trust: untrusted` hace que **toda herramienta de escritura** de ese servidor (enviar correo, crear issue, ejecutar un workflow) pida tu aprobación.
+Después: `docker compose up -d --force-recreate hestia-init hestia-lectora` (o `hestia` si cambiaste `config.yaml`). Hestia no lee esas fuentes: le pregunta a la lectora con `consultar_lectora` y recibe un resumen con los enlaces reemplazados. La lectora es de **solo lectura**: crear eventos, tareas o borradores, comentar en GitHub o reintentar en n8n todavía no están disponibles.
+
+### Autorizar tu cuenta de Google
+1. En Google Cloud Console crea un ID de cliente OAuth de tipo *App de escritorio* y llena `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` y `USER_GOOGLE_EMAIL` en `.env`. Genera `GOOGLE_WORKSPACE_MCP_KEY` con `openssl rand -hex 32`.
+2. `docker compose --profile workspace up -d`.
+3. `./scripts/google-autorizar.sh` le pide tus calendarios al MCP; sin cuenta autorizada, imprime la URL de Google. Ábrela en el navegador de este equipo y acepta: Google vuelve a `http://localhost:8000/oauth2callback`. Corre el script otra vez: ahora lista tus calendarios. En un VPS, abre antes un túnel (`ssh -L 8000:localhost:8000 vps`).
+4. **Todavía no actives `google_workspace`, `github` ni `n8n` en la lectora:** falta decidir cómo se separa el contenido personal de la salida a Internet ([ADR-0012](adr/0012-lectora-y-redes.md)). La autorización de Google ya queda hecha.
+
+El MCP no pide clave a sus clientes; la pide `google-workspace-proxy`, la única puerta hacia él. Solo `/oauth2callback` pasa sin clave, porque llega desde tu navegador.
 
 ## Cron
 Las tareas de `cron/jobs.json` llegan **pausadas**. Actívalas:

@@ -47,7 +47,8 @@ jobs:
             hermes profile install /opt/hestia-src --force --yes >/dev/null
             COLUMNS=200 hermes -p hestia plugins list > /tmp/plugins.txt
             grep -E "hestia_guard +[^ ]+ enabled" /tmp/plugins.txt
-            grep -E "hestia_lectora +[^ ]+ not enabled" /tmp/plugins.txt'
-      - name: la terminal del agente corre en el sandbox
-        # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos.
+            grep -E "hestia_lectora +[^ ]+ enabled" /tmp/plugins.txt'
+      - name: la terminal del agente corre en el sandbox y la lectora queda aparte
+        # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos,
+        # ni por red el MCP de Google, Ollama o la lectora.
         run: python3 tests/hermes/probar_sandbox.py

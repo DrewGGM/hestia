@@ -1,0 +1,27 @@
+# Puerta del MCP de Google Workspace (servicio google-workspace-proxy, ADR-0012).
+# El MCP en modo de una cuenta no pide clave a sus clientes: aquí se exige GOOGLE_WORKSPACE_MCP_KEY.
+{
+	admin off
+	auto_https off
+}
+
+:8000 {
+	# Google vuelve aquí desde tu navegador al autorizar la cuenta. El MCP rechaza un state que no
+	# haya emitido él. Caddy compara la ruta ya limpia pero reenvía la original: se reescribe, para que
+	# /mcp/..%2Foauth2callback no llegue al MCP como /mcp.
+	@vuelta {
+		method GET
+		path /oauth2callback
+	}
+	handle @vuelta {
+		rewrite * /oauth2callback?{query}
+		reverse_proxy google-workspace-mcp:8000
+	}
+
+	@con_clave header Authorization "Bearer {$GOOGLE_WORKSPACE_MCP_KEY}"
+	handle @con_clave {
+		reverse_proxy google-workspace-mcp:8000
+	}
+
+	respond 401
+}

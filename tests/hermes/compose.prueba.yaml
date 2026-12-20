@@ -1,6 +1,13 @@
 # Override para probar la pila sin claves reales (tests/hermes/probar_sandbox.py, que define
 # HESTIA_PRUEBA_ENV y HESTIA_CANARIO): un modelo falso ocupa el lugar de LiteLLM en el puerto 4000 y
 # la pila usa un .env temporal con claves aleatorias, nunca el tuyo.
+# Ollama, Wyoming y el MCP de Google son servidores HTTP vacíos en sus puertos, con las redes y los
+# puertos publicados de docker-compose.yml: la prueba mide hasta dónde llega cada contenedor sin
+# descargar modelos ni pedir una cuenta de Google. La puerta del MCP es la de verdad (Caddy).
+x-escucha: &escucha
+  image: hestia-agent:${HERMES_VERSION:-v1.0.7}
+  entrypoint: ["/opt/hermes/.venv/bin/python", "-m", "http.server", "-d", "/tmp"]
+
 services:
   hestia-init:
     environment:
@@ -19,3 +26,27 @@ services:
     command: !reset []
     volumes: !override
       - ./tests/hermes:/opt/prueba:ro
+
+  ollama:
+    <<: *escucha
+    command: ["11434"]
+    healthcheck: !reset {}
+
+  ollama-pull:
+    profiles: !override [sin-uso]
+
+  whisper:
+    <<: *escucha
+    command: !override ["10300"]
+
+  piper:
+    <<: *escucha
+    command: !override ["10200"]
+
+  openwakeword:
+    <<: *escucha
+    command: !override ["10400"]
+
+  google-workspace-mcp:
+    <<: *escucha
+    command: !override ["8000"]

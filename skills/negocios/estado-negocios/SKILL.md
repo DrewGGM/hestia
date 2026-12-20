@@ -12,12 +12,16 @@ metadata:
 La lista de negocios, repos, URLs y workflows vive en **`USER.md`** (sección *Negocios*), no aquí.
 
 ## Chequeos
-| Qué | Cómo |
+GitHub, n8n y los sitios los lee la instancia lectora: pregúntale con `consultar_lectora` (`fuentes: ["github", "n8n", "web"]`).
+
+Si la lectora responde que no tiene acceso a una fuente, díselo al usuario: no completes con suposiciones.
+
+| Qué | Qué pedirle |
 |---|---|
-| Repos | GitHub MCP (solo lectura): PRs abiertos, issues nuevos, el último release y el estado de los checks de `main` |
+| Repos | PRs abiertos, issues nuevos, el último release y el estado de los checks de `main` |
 | Builds y deploys | Estado del último workflow de GitHub Actions |
-| Sitios web | Petición HTTP a cada URL: código, latencia y si el certificado vence pronto |
-| Automatizaciones | n8n MCP: ejecuciones fallidas en las últimas 24 h |
+| Sitios web | Si cada URL responde y si el certificado vence pronto |
+| Automatizaciones | Ejecuciones fallidas de n8n en las últimas 24 h |
 | Redes | Solo si existe un flujo de publicación configurado. Hestia **no publica** sin aprobación |
 
 ## Formato
@@ -25,5 +29,5 @@ La lista de negocios, repos, URLs y workflows vive en **`USER.md`** (sección *N
 - Resumen semanal (cron, lunes 8:00): qué se movió, qué está bloqueado y qué vence.
 
 ## Permisos
-- GitHub: leer, comentar y crear issues sí. **Mergear, borrar ramas, crear releases o hacer push no**, salvo con orden explícita y confirmación.
-- n8n: reintentar una ejecución fallida requiere confirmación.
+- Por ahora todo es de solo lectura: comentar o crear issues en GitHub y reintentar en n8n todavía no están disponibles. Dile al usuario qué haría falta.
+- **Mergear, borrar ramas, crear releases o hacer push nunca** sin orden explícita y confirmación.

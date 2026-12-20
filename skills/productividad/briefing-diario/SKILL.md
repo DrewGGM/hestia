@@ -11,13 +11,17 @@ metadata:
 
 ## Fuentes (en este orden; si una falla, sigue y avisa al final)
 
-1. **Calendario** (Google Calendar MCP): eventos de hoy y primera hora de mañana.
-2. **Tareas** (Google Tasks MCP): vencidas y de hoy.
-3. **Correo** (Gmail MCP, **solo lectura**): no leídos de las últimas 24 h. Destaca solo lo que requiere acción del usuario.
+Calendario, tareas y correo los lee la instancia lectora: pídeselos con `consultar_lectora` en una sola llamada (`fuentes: ["calendario", "tareas", "correo"]`).
+
+1. **Calendario:** eventos de hoy y primera hora de mañana.
+2. **Tareas:** vencidas y de hoy.
+3. **Correo:** no leídos de las últimas 24 h. Destaca solo lo que requiere acción del usuario.
 4. **Universidad**: entregas de los próximos 7 días (skill `universidad`).
 5. **Negocios**: alertas abiertas (skill `estado-negocios`), solo si hay algo.
 6. **Casa**: solo anomalías (puerta abierta, batería baja, consumo raro).
 7. **Clima** de la ciudad del usuario (`USER.md`).
+
+Si la lectora responde que no tiene acceso a una fuente, díselo al usuario: no completes con suposiciones.
 
 ## Formato
 

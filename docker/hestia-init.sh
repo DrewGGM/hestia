@@ -1,7 +1,7 @@
 #!/bin/sh
 # Hestia · instala o actualiza la distribución dentro del volumen de Hermes (servicio hestia-init).
 # Corre como hermes, sin el arranque s6 de la imagen: ese arranque levanta un gateway, y aquí solo
-# se instala. Recibe API_SERVER_KEY y GOOGLE_WORKSPACE_MCP_URL del compose.
+# se instala. Recibe API_SERVER_KEY y HESTIA_LECTORA_KEY del compose.
 set -eu
 
 src=/opt/hestia-src
@@ -12,16 +12,23 @@ perfil=/opt/data/profiles/hestia
 
 hermes profile install "$src" --force --yes
 
-# Del .env del repo pasan al perfil hestia solo las claves que el agente usa. Las del panel, el túnel
-# o Google OAuth se quedan fuera: el perfil es del agente y no necesita verlas (ADR-0007).
+# Del .env del repo pasan al perfil hestia solo las claves que el agente usa. Las del panel, el túnel,
+# Google, GitHub y n8n se quedan fuera: el perfil es del agente y no necesita verlas (ADR-0007). Los
+# MCP de contenido ajeno son de la lectora (ADR-0012).
 umask 077
 {
-  grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|HESTIA_GUARD_[A-Z_]+|ELEVENLABS_API_KEY|GITHUB_PAT|N8N_MCP_[A-Z_]+|HESTIA_LECTORA_[A-Z_]+|TZ)=' "$envfile" || true
+  grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|HESTIA_GUARD_[A-Z_]+|ELEVENLABS_API_KEY|TZ)=' "$envfile" || true
   printf '%s\n' "LITELLM_BASE_URL=http://litellm:4000/v1" \
-    "GOOGLE_WORKSPACE_MCP_URL=$GOOGLE_WORKSPACE_MCP_URL" \
+    "HESTIA_LECTORA_URL=http://hestia-lectora:8642" \
+    "HESTIA_LECTORA_KEY=$HESTIA_LECTORA_KEY" \
     "API_SERVER_KEY=$API_SERVER_KEY"
 } > "$perfil/.env.nuevo"
 mv "$perfil/.env.nuevo" "$perfil/.env"
+
+# La lectora es otro gateway con su propio volumen (ADR-0012): su config.yaml y su SOUL.md salen del
+# repo en cada arranque, como el perfil de Hestia. Sus claves le llegan por el entorno del compose.
+install -m 600 "$src/config/lectora/config.yaml" /opt/lectora/config.yaml
+install -m 644 "$src/config/lectora/SOUL.md" /opt/lectora/SOUL.md
 
 # La terminal y los archivos del agente corren en hestia-sandbox por SSH (ADR-0010). La llave privada
 # se queda en este volumen; al sandbox solo van la pública y su llave de host.
@@ -58,7 +65,8 @@ if [ ! -d "$perfil/plugins/homeassistant" ]; then
     || echo "[hestia-init] AVISO: no pude instalar el plugin homeassistant (¿sin red?)"
 fi
 
-# Perfil default: la misma terminal, sin navegador (como config.yaml) y la Webapp, que es del gateway.
+# Perfil default: la misma terminal, sin navegador ni web (como config.yaml) y la Webapp, que es del
+# gateway.
 # shellcheck disable=SC2086
-configurar /opt/data $terminal agent.disabled_toolsets=browser webapp.enabled=true webapp.host=0.0.0.0 webapp.port=9120
+configurar /opt/data $terminal 'agent.disabled_toolsets=["browser","web"]' webapp.enabled=true webapp.host=0.0.0.0 webapp.port=9120
 echo "[hestia-init] perfil hestia listo"

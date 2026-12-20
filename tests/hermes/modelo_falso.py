@@ -4,7 +4,9 @@ Ocupa el lugar de LiteLLM (puerto 4000). Si el último mensaje del usuario trae 
 o "LEE: <ruta>", la primera respuesta es una llamada a terminal o a read_file ("HERRAMIENTA: <nombre>
 <argumentos JSON>" llama a cualquier otra); cuando vuelve el
 resultado de la herramienta, lo devuelve tal cual como respuesta final. Así la prueba ve exactamente
-lo que la terminal y los archivos del agente alcanzan.
+lo que la terminal y los archivos del agente alcanzan. Con "LISTA_HERRAMIENTAS" responde
+{"resumen": "<herramientas que Hermes le ofreció, separadas por espacios>"}, un JSON que también pasa
+por el saneo de hestia_lectora.
 
 Uso: python modelo_falso.py [puerto]
 """
@@ -22,7 +24,7 @@ def _texto(contenido) -> str:
     return contenido or ""
 
 
-def responder(mensajes: list[dict]) -> dict:
+def responder(mensajes: list[dict], herramientas: list[dict]) -> dict:
     """El mensaje del asistente que corresponde a esta conversación."""
     if mensajes and mensajes[-1].get("role") == "tool":
         return {"role": "assistant", "content": _texto(mensajes[-1].get("content"))}
@@ -30,6 +32,9 @@ def responder(mensajes: list[dict]) -> dict:
     if "HERRAMIENTA:" in pedido:
         nombre, _, argumentos = pedido.split("HERRAMIENTA:", 1)[1].strip().partition(" ")
         return _llamada(nombre, json.loads(argumentos or "{}"))
+    if "LISTA_HERRAMIENTAS" in pedido:
+        nombres = sorted((h.get("function") or {}).get("name", "") for h in herramientas)
+        return {"role": "assistant", "content": json.dumps({"resumen": " ".join(nombres)})}
     for marca, (herramienta, argumento) in MARCAS.items():
         if marca in pedido:
             return _llamada(herramienta, {argumento: pedido.split(marca, 1)[1].strip()})
@@ -49,7 +54,7 @@ class _Modelo(BaseHTTPRequestHandler):
 
     def do_POST(self):  # noqa: N802
         cuerpo = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
-        mensaje = responder(cuerpo.get("messages") or [])
+        mensaje = responder(cuerpo.get("messages") or [], cuerpo.get("tools") or [])
         fin = "tool_calls" if mensaje.get("tool_calls") else "stop"
         if not cuerpo.get("stream"):
             self._json({"id": "falso", "object": "chat.completion", "model": cuerpo.get("model"),
