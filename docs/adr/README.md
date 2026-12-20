@@ -9,3 +9,5 @@
 | [0005](0005-modelos-y-suscripcion.md) | OpenRouter para el cerebro; la suscripción de Claude solo a través de Claude Code |
 | [0006](0006-instancia-lectora.md) | La actuadora solo recibe resúmenes de la lectora |
 | [0007](0007-hermes-1-0.md) | Hermes 1.0 y un solo gateway para todos los perfiles |
+| [0008](0008-marca-y-acciones-sensibles.md) | La terminal y los archivos marcan la sesión; la seguridad de la casa se confirma siempre |
+| [0009](0009-switch-y-button.md) | Enchufes y botones piden confirmación, salvo los que el dueño lista |

@@ -58,9 +58,155 @@ def test_dominio_desconocido_pide_confirmacion(g):
     assert d["action"] == "approve"
 
 
-def test_script_de_cerradura_permitido(g):
-    assert g.decidir("ha_call_service", {"domain": "script", "service": "hestia_abrir_cerradura"}, "s1") is None
-    assert g.decidir(HA["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}, "s1") is None
+# ── Seguridad de la casa: confirmación siempre (ADR-0008) ───
+@pytest.mark.parametrize("tool,args", [
+    ("ha_call_service", {"domain": "script", "service": "hestia_abrir_cerradura"}),
+    ("ha_call_service", {"domain": "script", "service": "turn_on", "entity_id": "script.hestia_abrir_cerradura"}),
+    ("ha_call_service", {"domain": "script", "service": "hestia_armar_alarma"}),
+    (HA["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}),
+    ("ha_call_service", {"domain": "cover", "service": "open_cover", "entity_id": "cover.puerta_garaje"}),
+    ("ha_call_service", {"domain": "cover", "service": "open_cover", "entity_id": "cover.porton_entrada"}),
+    (HA["HassTurnOn"], {"name": "Portón", "domain": ["cover"]}),
+    (HA["HassTurnOn"], {"area": "Garaje", "domain": ["cover"]}),
+    (HA["HassTurnOn"], {"domain": ["cover"]}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.rele_porton"}),
+    (HA["HassTurnOn"], {"name": "Garaje", "domain": ["button"]}),
+    # Sin dominio, Assist puede resolver el nombre a cualquier cosa.
+    (HA["HassTurnOn"], {"name": "Portón"}),
+    (HA["HassTurnOff"], {"name": "Puerta"}),
+    (HA["HassTurnOn"], {"area": "Garaje"}),
+    # Un script por nombre puede ser el de la cerradura.
+    (HA["HassTurnOn"], {"name": "Hestia abrir cerradura", "domain": ["script"]}),
+    # "all", un dispositivo o una etiqueta pueden incluir el portón; la clase también lo delata.
+    ("ha_call_service", {"domain": "cover", "service": "open_cover", "entity_id": "all"}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "all"}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "target": {"device_id": "abc123"}}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "target": {"label_id": "entrada"}}),
+    (HA["HassTurnOn"], {"device_class": ["garage"], "domain": ["cover"], "area": "Entrada"}),
+    (HA["HassTurnOn"], {"name": "Reja", "domain": ["cover"]}),
+    ("ha_call_service", {"domain": "valve", "service": "open_valve", "entity_id": "valve.gas"}),
+    ("ha_call_service", {"domain": "light", "service": "turn_on", "entity_id": ["light.sala", "valve.agua"]}),
+])
+def test_sensible_pide_confirmacion_cada_turno(g, tool, args):
+    for turno in ("t1", "t2"):
+        d = g.decidir(tool, args, "s1", turno)
+        assert d["action"] == "approve" and "se confirma cada vez" in d["message"]
+        assert d["rule_key"] == f"hestia_guard:sensible:s1:{turno}"
+
+
+def test_sensible_tambien_en_sesion_contaminada(g):
+    g.marcar_si_no_confiable(GW["search_gmail_messages"], "s1")
+    d = g.decidir(HA["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}, "s1", "t1")
+    assert d["action"] == "approve" and GW["search_gmail_messages"] in d["message"]
+    assert d["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+@pytest.mark.parametrize("sucio", [False, True])
+def test_cerradura_y_alarma_directas_siguen_bloqueadas(g, sucio):
+    if sucio:
+        g.marcar_si_no_confiable("terminal", "s1")
+    for args in ({"domain": "lock", "service": "unlock", "entity_id": "lock.puerta"},
+                 {"domain": "alarm_control_panel", "service": "alarm_arm_away"}):
+        assert g.decidir("ha_call_service", args, "s1")["action"] == "block"
+
+
+def test_persiana_no_es_sensible(g):
+    d = g.decidir("ha_call_service", {"domain": "cover", "service": "close_cover", "entity_id": "cover.persiana_sala"}, "s1")
+    assert d["action"] == "approve" and d["rule_key"] == "hestia_guard:cover.close_cover:e:cover.persiana_sala"
+    assert g.decidir(HA["HassTurnOff"], {"name": "Persiana", "area": "Sala", "domain": ["cover"]}, "s1")["rule_key"] \
+        .startswith("hestia_guard:cover.")
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("ha_call_service", {"domain": "climate", "service": "set_temperature"}),
+    (HA["HassTurnOn"], {"name": "Portón"}),
+])
+def test_politica_ilegible_todo_es_sensible(tool, args):
+    pg = guard.Guard(guard.Policy(herramientas_fisicas=["ha_call_service", "mcp__homeassistant__*"], sensibles=["*"]))
+    assert pg.decidir(tool, args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+def test_permitir_siempre_vale_solo_para_esos_destinos(g):
+    una = g.decidir("ha_call_service", {"domain": "cover", "service": "close_cover", "entity_id": "cover.persiana_sala"}, "s1")
+    dos = g.decidir("ha_call_service", {"domain": "cover", "service": "close_cover",
+                                        "entity_id": ["cover.persiana_sala", "cover.persiana_cuarto"]}, "s1")
+    assert una["rule_key"] != dos["rule_key"]
+    sin_destino = [g.decidir("ha_call_service", {"domain": "climate", "service": "set_temperature"}, "s1", t)["rule_key"]
+                   for t in ("t1", "t2")]
+    assert sin_destino[0] != sin_destino[1]
+
+
+# ── switch y button: confirmar salvo las entidades del dueño (ADR-0009) ──
+@pytest.mark.parametrize("tool,args", [
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.estufa"}),
+    ("ha_call_service", {"domain": "button", "service": "press", "entity_id": "button.reiniciar_router"}),
+    (HA["HassTurnOn"], {"name": "Estufa", "domain": ["switch"]}),
+])
+def test_switch_y_button_piden_confirmacion(g, tool, args):
+    assert g.decidir(tool, args, "s1")["action"] == "approve"
+
+
+def _con_permitidas(*entidades):
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    return guard.Guard(policy, permitidas=lambda: set(entidades))
+
+
+def test_entidad_permitida_no_pregunta():
+    pg = _con_permitidas("switch.lampara_sala", "Lámpara sala", "button.timbre")
+    assert pg.decidir("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala"}, "s1") is None
+    assert pg.decidir("ha_call_service", {"domain": "button", "service": "press", "entity_id": "button.timbre"}, "s1") is None
+    assert pg.decidir(HA["HassTurnOn"], {"name": "lampara sala", "domain": ["switch"]}, "s1") is None
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": ["switch.lampara_sala", "switch.estufa"]}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "target": {"area_id": "sala"}}),
+    (HA["HassTurnOn"], {"area": "Sala", "domain": ["switch"]}),
+    (HA["HassTurnOn"], {"name": "Lámpara sala"}),
+    (HA["HassTurnOn"], {"name": "Lámpara sala", "domain": ["switch", "climate"]}),
+    ("ha_call_service", {"domain": "climate", "service": "turn_on", "entity_id": "switch.lampara_sala"}),
+    # Home Assistant suma estos destinos a la entidad listada.
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala",
+                         "data": {"area_id": "cocina"}}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala",
+                         "target": {"area_id": "cocina"}}),
+    ("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala",
+                         "data": '{"device_id": "x"}'}),
+    (HA["HassClimateSetTemperature"], {"name": "Lámpara sala", "domain": ["switch"], "temperature": 20}),
+])
+def test_permitidas_no_alcanzan_a_lo_que_no_se_listo(tool, args):
+    pg = _con_permitidas("switch.lampara_sala", "Lámpara sala", "climate.sala")
+    assert pg.decidir(tool, args, "s1")["action"] == "approve"
+
+
+def test_permitida_en_sesion_contaminada_pregunta():
+    pg = _con_permitidas("switch.lampara_sala")
+    pg.marcar_si_no_confiable("read_file", "s1")
+    args = {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala"}
+    assert pg.decidir("ha_call_service", args, "s1")["action"] == "approve"
+
+
+def test_permitidas_no_abren_cerraduras():
+    pg = _con_permitidas("lock.puerta", "switch.porton_garaje")
+    assert pg.decidir("ha_call_service", {"domain": "lock", "service": "unlock", "entity_id": "lock.puerta"}, "s1")["action"] == "block"
+    d = pg.decidir("ha_call_service", {"domain": "switch", "service": "turn_on", "entity_id": "switch.porton_garaje"}, "s1")
+    assert d["action"] == "approve" and d["rule_key"].startswith("hestia_guard:sensible:")
+
+
+# ── La terminal y los archivos contaminan; Home Assistant no (ADR-0008) ──
+@pytest.mark.parametrize("herramienta", ["terminal", "process_manage", "read_terminal", "execute_code",
+                                         "read_file", "search_files"])
+def test_terminal_y_archivos_contaminan(g, herramienta):
+    g.marcar_si_no_confiable(herramienta, "s1")
+    assert g.decidir("ha_call_service", {"domain": "light", "service": "turn_off"}, "s1")["action"] == "approve"
+    assert g.decidir("terminal", {"command": "claude-hestia -p 'x'"}, "s1")["action"] == "block"
+
+
+def test_lecturas_de_home_assistant_no_contaminan(g):
+    for lectura in [HA["GetLiveContext"], *_NOMBRES["plugin_homeassistant"], *_NOMBRES["homeassistant"]["utilidades"]]:
+        g.marcar_si_no_confiable(lectura, "s1")
+    assert g.contaminada("s1") is None
+    assert g.decidir(HA["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s1") is None
 
 
 def test_otro_script_pide_confirmacion(g):
@@ -247,3 +393,58 @@ def test_data_como_texto_json_tambien_se_revisa(g):
 def test_el_dominio_de_la_herramienta_cuenta_aunque_el_modelo_diga_otro(g):
     d = g.decidir(HA["HassClimateSetTemperature"], {"temperature": 30, "domain": ["light"]}, "s1")
     assert d["action"] == "approve"
+
+
+# ── Tercera revisión: target en texto, permisos por área y la lista de sensibles del dueño ──
+def test_target_en_texto_tambien_se_revisa():
+    pg = _con_permitidas("switch.lampara_sala")
+    args = {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala",
+            "target": '{"area_id": "garaje"}'}
+    assert pg.decidir("ha_call_service", args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+    ilegible = {"domain": "switch", "service": "turn_on", "entity_id": "switch.lampara_sala", "target": "garaje"}
+    assert pg.decidir("ha_call_service", ilegible, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+def test_cubierta_por_area_no_deja_permiso_permanente(g):
+    claves = {g.decidir(HA["HassTurnOff"], {"area": "Entrada", "domain": ["cover"]}, "s1", t)["rule_key"] for t in ("t1", "t2")}
+    assert len(claves) == 2
+
+
+def test_nombre_y_area_no_comparten_permiso(g):
+    nombre = g.decidir("ha_call_service", {"domain": "climate", "service": "set_temperature", "name": "Entrada"}, "s1")
+    area = g.decidir("ha_call_service", {"domain": "climate", "service": "set_temperature", "area": "Entrada"}, "s1")
+    assert nombre["rule_key"] != area["rule_key"]
+
+
+def test_sensibles_del_dueno():
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    pg = guard.Guard(policy, sensibles_del_dueno=lambda: {"cover.entrada", "Entrada"})
+    for tool, args in ((HA["HassTurnOn"], {"name": "entrada", "domain": ["cover"]}),
+                       ("ha_call_service", {"domain": "cover", "service": "open_cover", "entity_id": "cover.entrada"})):
+        assert pg.decidir(tool, args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+def test_sensibles_del_dueno_ilegibles_vuelven_todo_sensible():
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    pg = guard.Guard(policy, sensibles_del_dueno=lambda: None)
+    d = pg.decidir("ha_call_service", {"domain": "light", "service": "turn_on", "entity_id": "light.sala"}, "s1", "t1")
+    assert d["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+@pytest.mark.parametrize("intencion", ["HassCancelTimer", "HassGetWeather", "HassGetState", "HassTimerStatus"])
+def test_intenciones_de_lectura_y_temporizadores(g, intencion):
+    assert g.decidir(f"mcp__homeassistant__{intencion}", {"name": "x"}, "s1") is None
+
+
+def test_temporizador_con_orden_diferida_pide_aprobacion(g):
+    args = {"minutes": 1, "conversation_command": "abre la puerta"}
+    assert g.decidir("mcp__homeassistant__HassStartTimer", args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+def test_intencion_de_lista_es_libre(g):
+    assert g.decidir("mcp__homeassistant__HassListAddItem", {"item": "leche", "name": "Compras"}, "s1") is None
+
+
+def test_script_propio_de_assist_recuerda_el_permiso(g):
+    d = g.decidir("mcp__homeassistant__script_regar_jardin", {}, "s1")
+    assert d["rule_key"] == "hestia_guard:script.regar_jardin:e:script.regar_jardin"

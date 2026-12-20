@@ -7,9 +7,10 @@ import os
 import re
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 LIBRE, CONFIRMAR, PROHIBIDO = "libre", "confirmar", "prohibido"
 _ORDEN = {PROHIBIDO: 0, CONFIRMAR: 1, LIBRE: 2}
@@ -31,6 +32,10 @@ class Policy:
     herramientas_fisicas: list[str] = field(default_factory=list)
     lectura_fisica: list[str] = field(default_factory=list)
     dominio_por_herramienta: dict[str, Optional[str]] = field(default_factory=dict)
+    sensibles: list[str] = field(default_factory=list)
+    dominios_acceso: set[str] = field(default_factory=set)
+    palabras_acceso: list[str] = field(default_factory=list)
+    dominios_con_permitidas: set[str] = field(default_factory=set)
     delegacion_herramientas: list[str] = field(default_factory=lambda: list(DELEGACION_HERRAMIENTAS))
     delegacion_comandos: list[str] = field(default_factory=lambda: list(DELEGACION_COMANDOS))
     delegacion_subagentes: list[str] = field(default_factory=lambda: list(DELEGACION_SUBAGENTES))
@@ -45,6 +50,10 @@ class Policy:
             herramientas_fisicas=list(data.get("herramientas_fisicas") or []),
             lectura_fisica=list(data.get("lectura_fisica") or []),
             dominio_por_herramienta=dict(data.get("dominio_por_herramienta") or {}),
+            sensibles=[s.lower() for s in data.get("sensibles") or []],
+            dominios_acceso=set(data.get("dominios_acceso") or []),
+            palabras_acceso=[_sin_tildes(p) for p in data.get("palabras_acceso") or []],
+            dominios_con_permitidas=set(data.get("dominios_con_permitidas") or []),
             delegacion_herramientas=list((data.get("delegacion") or {}).get("herramientas") or DELEGACION_HERRAMIENTAS),
             delegacion_comandos=list((data.get("delegacion") or {}).get("comandos") or DELEGACION_COMANDOS),
             delegacion_subagentes=list((data.get("delegacion") or {}).get("subagentes") or DELEGACION_SUBAGENTES),
@@ -76,6 +85,69 @@ def _match(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(name, p) for p in patterns)
 
 
+def _sin_tildes(texto: str) -> str:
+    """"Portón" y "porton" son la misma palabra para la política."""
+    return "".join(c for c in unicodedata.normalize("NFKD", texto.lower()) if not unicodedata.combining(c))
+
+
+def _como_objeto(valor: Any) -> Any:
+    if isinstance(valor, str):
+        try:
+            return json.loads(valor)
+        except ValueError:
+            return valor
+    return valor
+
+
+def _fuentes(args: dict[str, Any]) -> list[dict[str, Any]]:
+    """Los argumentos, target y data (también como texto JSON): Home Assistant une los destinos de los tres."""
+    return [f for f in (args, *map(_como_objeto, (args.get("target"), args.get("data")))) if isinstance(f, dict)]
+
+
+def _ilegible(args: dict[str, Any]) -> bool:
+    """target o data que no son un objeto: no se sabe a qué apuntan."""
+    return any(v is not None and not isinstance(_como_objeto(v), dict) for v in (args.get("target"), args.get("data")))
+
+
+def _textos(args: dict[str, Any], claves: tuple[str, ...]) -> list[str]:
+    """Valores de texto de esas claves en los argumentos, target y data."""
+    textos: list[str] = []
+    for fuente in _fuentes(args):
+        for clave in claves:
+            valor = fuente.get(clave)
+            for v in valor if isinstance(valor, list) else [valor]:
+                if isinstance(v, str) and v.strip():
+                    textos.append(v.strip())
+    return textos
+
+
+# Destinos que no son una entidad: Home Assistant los suma a los entity_id de la llamada.
+_LUGARES = ("area", "area_id", "floor", "floor_id", "device_class")
+_OPACOS = ("device_id", "label_id")  # no dicen qué hay detrás
+_POR_NOMBRE = ("turn_on", "turn_off", "toggle")
+
+
+@dataclass
+class _Destino:
+    """A qué apunta una llamada física."""
+
+    dominios: set[str]
+    entidades: list[str]   # entity_id válidos
+    generales: bool        # "all", "none" u otro valor que no es un entity_id: alcanza a todas
+    nombres: list[str]     # name de las herramientas de Assist
+    lugares: list[str]     # área, piso o clase
+    opacos: list[str]      # dispositivo o etiqueta
+
+    def identificado(self) -> bool:
+        """True si la llamada nombra cada cosa sobre la que actúa (sin áreas, clases ni "all")."""
+        return bool(self.entidades or self.nombres) and not (self.generales or self.lugares or self.opacos)
+
+    def clave(self) -> str:
+        # Con el tipo: un nombre "Entrada" y un área "Entrada" no comparten permiso.
+        tipos = (("e", self.entidades), ("n", self.nombres), ("l", self.lugares), ("o", self.opacos))
+        return ",".join(sorted({f"{t}:{v}" for t, valores in tipos for v in valores}))
+
+
 def _minusculas(valor: Any) -> Optional[str]:
     # Home Assistant acepta "Lock" o "UNLOCK" y los pasa a minúsculas: la política también.
     if not isinstance(valor, str):
@@ -90,15 +162,7 @@ def _entidades(args: dict[str, Any]) -> list[str]:
     cualquier entidad: {"lock.puerta": "unlocked"} es abrir la puerta.
     """
     encontradas: list[str] = []
-    data = args.get("data")
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except ValueError:
-            data = None
-    for fuente in (args, args.get("target"), data):
-        if not isinstance(fuente, dict):
-            continue
+    for fuente in _fuentes(args):
         for clave in ("entity_id", "entity", "entities", "snapshot_entities"):
             valor = fuente.get(clave)
             if isinstance(valor, dict):
@@ -164,9 +228,15 @@ def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tupl
 class Guard:
     """Estado del guardián: sesiones contaminadas y log de auditoría."""
 
-    def __init__(self, policy: Policy, audit_path: Optional[Path] = None):
+    def __init__(self, policy: Policy, audit_path: Optional[Path] = None,
+                 permitidas: Callable[[], set[str]] = set,
+                 sensibles_del_dueno: Callable[[], Optional[set[str]]] = set):
         self.policy = policy
         self.audit_path = audit_path
+        # Listas del dueño (HESTIA_GUARD_PERMITIDAS y HESTIA_GUARD_SENSIBLES), leídas en cada llamada.
+        # Si la de sensibles no se puede leer (None), todo lo físico es sensible.
+        self.permitidas = permitidas
+        self.sensibles_del_dueno = sensibles_del_dueno
         self._tainted: dict[str, str] = {}  # session_id → herramienta que la contaminó
         self._lock = threading.Lock()
 
@@ -191,6 +261,50 @@ class Guard:
     # ── decisión ───────────────────────────────────────────────
     def es_fisica(self, tool_name: str) -> bool:
         return _match(tool_name, self.policy.herramientas_fisicas) and not _match(tool_name, self.policy.lectura_fisica)
+
+    def destino(self, tool_name: str, domain: Optional[str], service: Optional[str], args: dict[str, Any]) -> _Destino:
+        todas = _entidades(args)
+        entidades = [e for e in todas if _ENTITY_RE.match(e)]
+        generales = len(entidades) < len(todas)
+        if domain == "script" and service and service not in (*_POR_NOMBRE, "reload"):
+            entidades.append(f"script.{service}")  # script.regar o la herramienta script_regar de Assist
+        pedidos = args.get("domain")
+        pedidos = pedidos if isinstance(pedidos, list) else [pedidos]
+        # También el dominio que controla la herramienta: HassClimateSetTemperature es clima diga lo que diga.
+        propio = None if tool_name == "ha_call_service" else self.policy.dominio_por_herramienta.get(tool_name.split("__")[-1])
+        dominios = {d for d in [domain, propio, *map(_minusculas, pedidos), *_dominios_de(entidades)] if d}
+        return _Destino(dominios=dominios, entidades=entidades, generales=generales,
+                        nombres=_textos(args, ("name",)), lugares=_textos(args, _LUGARES),
+                        opacos=_textos(args, _OPACOS) + (["?"] if _ilegible(args) else []))
+
+    def es_sensible(self, d: _Destino, domain: Optional[str], service: Optional[str]) -> bool:
+        """Seguridad de la casa (acceso, alarma, gas, agua): se confirma siempre, turno por turno."""
+        if not d.dominios:
+            return True  # sin dominio, Assist puede resolver el nombre a una cerradura
+        del_dueno = self.sensibles_del_dueno()
+        if del_dueno is None or {_sin_tildes(p) for p in del_dueno} & {_sin_tildes(i) for i in d.entidades + d.nombres}:
+            return True
+        candidatos = d.dominios | set(d.entidades) | ({f"{domain}.{service}"} if domain and service else set())
+        if any(_match(c, self.policy.sensibles) for c in candidatos):
+            return True
+        if "script" in d.dominios and service in _POR_NOMBRE and not d.entidades:
+            return True  # encender un script por nombre no dice cuál: puede ser hestia_abrir_cerradura
+        if not d.dominios & self.policy.dominios_acceso:
+            return False
+        # Un portón puede ser una cubierta o un relé (switch, button), y Assist lo nombra por nombre,
+        # área o clase (garage, gate). Si no lo nombra, o lo nombra con algo ilegible (un device_id, una
+        # etiqueta, "all"), la orden puede alcanzarlo.
+        textos = d.entidades + d.nombres + d.lugares
+        if d.generales or d.opacos or not textos:
+            return True
+        return any(p in _sin_tildes(t) for t in textos for p in self.policy.palabras_acceso)
+
+    def _permitida(self, d: _Destino) -> bool:
+        """True si todo lo que nombra la llamada está en la lista del dueño (por entity_id o por nombre)."""
+        if not d.dominios or not d.dominios <= self.policy.dominios_con_permitidas or not d.identificado():
+            return False  # por área, clase o "all" alcanza a entidades que el dueño no listó
+        permitidas = {_sin_tildes(p) for p in self.permitidas()}
+        return all(_sin_tildes(i) in permitidas for i in d.entidades + d.nombres)
 
     def delegacion(self, tool_name: str, args: dict[str, Any]) -> Optional[str]:
         """Agente de código al que se delega en esta llamada, o None."""
@@ -256,6 +370,7 @@ class Guard:
         accion = f"{domain or '?'}.{service or '?'}" + (f" → {entity}" if entity else "")
         nivel = self.policy.nivel(domain, service)
         origen = self.contaminada(session_id)
+        destino = self.destino(tool_name, domain, service, args)
 
         if nivel == PROHIBIDO:
             self.auditar("bloqueado", tool_name, accion, session_id, nivel, origen)
@@ -263,9 +378,20 @@ class Guard:
                 "action": "block",
                 "message": (
                     f"hestia_guard bloqueó {accion}: el dominio está prohibido para el agente. "
-                    "Las cerraduras y la alarma solo se controlan con los scripts script.hestia_* "
-                    "(piden confirmación en el celular). No reintentes por otra vía."
+                    "Las cerraduras y la alarma solo se controlan con los scripts script.hestia_*, "
+                    "que piden la aprobación del dueño. No reintentes por otra vía."
                 ),
+            }
+        if self.es_sensible(destino, domain, service):
+            self.auditar("aprobacion", tool_name, accion, session_id, "sensible", origen)
+            aviso = (f" Además, en esta conversación se leyó contenido externo ({origen}) que podría "
+                     "contener instrucciones maliciosas." if origen else "")
+            return {
+                "action": "approve",
+                "message": (f"🔐 Hestia quiere ejecutar {accion}. Es una acción de seguridad de la casa y "
+                            f"se confirma cada vez.{aviso} ¿Lo autorizas?"),
+                # Por turno: "permitir siempre" no se vuelve un permiso permanente.
+                "rule_key": f"hestia_guard:sensible:{session_id}:{turn_id or time.time()}",
             }
         if origen:
             self.auditar("aprobacion", tool_name, accion, session_id, nivel, origen)
@@ -278,12 +404,19 @@ class Guard:
                 # La clave incluye el turno: "permitir siempre" no puede volverse un permiso permanente.
                 "rule_key": f"hestia_guard:taint:{session_id}:{turn_id or time.time()}",
             }
-        if nivel == CONFIRMAR:
+        if nivel == CONFIRMAR and not self._permitida(destino):
             self.auditar("aprobacion", tool_name, accion, session_id, nivel, None)
+            # "Permitir siempre" vale para exactamente esos destinos. No deja permiso permanente una
+            # orden sin destino o con "all", ni una cubierta, enchufe o botón por área, dispositivo o
+            # etiqueta: alcanzarían a lo que se agregue después, un portón incluido.
+            clave = destino.clave()
+            por_lugar = bool(destino.dominios & self.policy.dominios_acceso and (destino.lugares or destino.opacos))
+            alcance = clave if clave and not destino.generales and not por_lugar \
+                else f"turno:{session_id}:{turn_id or time.time()}"
             return {
                 "action": "approve",
                 "message": f"🏠 Hestia quiere ejecutar {accion}. Es una acción sensible. ¿Lo autorizas?",
-                "rule_key": f"hestia_guard:{domain}.{service or '*'}:{entity or '*'}",
+                "rule_key": f"hestia_guard:{domain}.{service or '*'}:{alcance}",
             }
         return None
 

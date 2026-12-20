@@ -1,8 +1,9 @@
 # ─────────────────────────────────────────────────────────────
 # Política de hestia_guard
 #   libre      → se ejecuta sin preguntar (salvo que la sesión esté contaminada)
-#   confirmar  → siempre pide aprobación humana
+#   confirmar  → pide aprobación humana; "permitir siempre" la recuerda para esa entidad
 #   prohibido  → nunca se ejecuta (hay que usar un script de HA con confirmación)
+#   sensibles  → (abajo) piden aprobación cada vez, con o sin contaminación
 # Las reglas por "dominio.servicio" ganan sobre las de dominio.
 # Un dominio que no aparece en ninguna lista se trata como "confirmar".
 # ─────────────────────────────────────────────────────────────
@@ -15,17 +16,14 @@ libre:
   - input_boolean
   - input_select
   - input_number
-  - button
   - notify
   - todo
   - remote
   - vacuum
-  - switch            # enchufes. Pasa un enchufe concreto a "confirmar" si controla algo peligroso
-  - script.hestia_abrir_cerradura   # el script mismo pide confirmación en el celular
-  - script.hestia_armar_alarma
-  - script.hestia_modo_salir
 
 confirmar:
+  - switch            # un enchufe puede tener una estufa o una bomba detrás (ADR-0009)
+  - button            # un botón puede abrir un portón o reiniciar un equipo
   - climate
   - water_heater
   - cover             # persianas, ventanas, puertas de garaje
@@ -37,6 +35,34 @@ confirmar:
   - siren
   - scene.apply       # fijan el estado de cualquier entidad; con una cerradura adentro, se bloquean
   - scene.create
+
+# Seguridad de la casa: piden aprobación SIEMPRE, también en una sesión limpia, y "permitir siempre"
+# solo vale para ese turno (ADR-0008). Patrones glob sobre cada dominio en juego, sobre
+# "dominio.servicio" y sobre cada entity_id. Una orden sin dominio, o que enciende un script por su
+# nombre, también es sensible: Assist podría resolverla a una cerradura. lock y alarm_control_panel están prohibidos arriba; si
+# alguna vez los pasas a confirmar, siguen siendo sensibles. Los scripts hestia_* son la vía para
+# cerraduras y alarma: pasan por aquí y además confirman en el celular.
+sensibles:
+  - lock
+  - alarm_control_panel
+  - valve             # llaves de gas y de agua
+  - siren
+  - camera
+  - script.hestia_abrir_cerradura
+  - script.hestia_armar_alarma
+  - script.hestia_modo_salir
+
+# Garajes y portones: una cubierta, un relé (switch) o un botón. En estos dominios la acción es
+# sensible si el entity_id, el nombre, el área o la clase (garage, gate) contienen alguna de las
+# palabras (sin tildes), o si la orden no nombra cada entidad (sin nombre, "all", un dispositivo o una
+# etiqueta). Gana sobre HESTIA_GUARD_PERMITIDAS. Si tu portón se llama distinto, ponlo en
+# HESTIA_GUARD_SENSIBLES (.env) por entity_id y por el nombre que usa Assist.
+dominios_acceso: [cover, switch, button]
+palabras_acceso: [garaje, garage, porton, gate, reja, cancela]
+
+# Dominios en los que el dueño puede dejar entidades sin confirmar con HESTIA_GUARD_PERMITIDAS
+# (.env, separadas por comas: entity_id o el nombre que usa Assist). Vacía por defecto (ADR-0009).
+dominios_con_permitidas: [switch, button]
 
 prohibido:
   - lock              # usa script.hestia_abrir_cerradura
@@ -52,11 +78,19 @@ prohibido:
   - recorder
 
 # Herramientas que traen contenido NO confiable al contexto.
-# Después de usarlas, toda acción física de esa sesión pide confirmación.
-# Patrones glob sobre el nombre que registra Hermes: mcp__<servidor>__<herramienta> para MCP.
-# Google Workspace entero: correo, invitaciones del calendario, tareas y documentos compartidos
-# los puede escribir cualquiera (get_events no lleva "calendar" en el nombre).
+# Después de usarlas, toda acción física de esa sesión pide confirmación y delegar en un agente de
+# código se bloquea. Patrones glob sobre el nombre que registra Hermes: mcp__<servidor>__<herramienta>
+# para MCP. Google Workspace entero: correo, invitaciones del calendario, tareas y documentos
+# compartidos los puede escribir cualquiera (get_events no lleva "calendar" en el nombre).
+# La terminal y las lecturas de archivos también (ADR-0008): ven /workspace, que trae código y textos
+# de terceros, y lo que un comando haya bajado. Las lecturas de Home Assistant no contaminan.
 fuentes_no_confiables:
+  - "terminal"
+  - "process_manage"      # la salida de un comando en segundo plano
+  - "read_terminal"
+  - "execute_code"        # un script que llama a la terminal y a los archivos
+  - "read_file"
+  - "search_files"
   - "web_search"
   - "web_extract"
   - "x_search"
@@ -90,25 +124,52 @@ herramientas_fisicas:
 lectura_fisica:
   - "mcp__homeassistant__GetLiveContext"
   - "mcp__homeassistant__GetDateTime"
+  - "mcp__homeassistant__HassGet*"              # estado, fecha, hora, clima
+  - "mcp__homeassistant__HassClimateGetTemperature"
+  - "mcp__homeassistant__HassNevermind"
+  - "mcp__homeassistant__HassRespond"
+  # Temporizadores del satélite: no tocan ningún dispositivo. HassStartTimer no está: su
+  # conversation_command es una orden que Home Assistant ejecuta al vencer, sin pasar por aquí.
+  - "mcp__homeassistant__HassCancelTimer"
+  - "mcp__homeassistant__HassCancelAllTimers"
+  - "mcp__homeassistant__HassIncreaseTimer"
+  - "mcp__homeassistant__HassDecreaseTimer"
+  - "mcp__homeassistant__HassPauseTimer"
+  - "mcp__homeassistant__HassUnpauseTimer"
+  - "mcp__homeassistant__HassTimerStatus"
   - "mcp__homeassistant__get_*"
   - "mcp__homeassistant__list_*"
   - "mcp__homeassistant__read_resource"
   - "mcp__homeassistant__search_*"
 
-# Herramientas del MCP de Home Assistant y el dominio que controlan,
-# cuando no traen un "domain" en los argumentos.
+# Intenciones de Assist (github.com/home-assistant/intents, intents.yaml) y el dominio que controlan.
+# Una herramienta física que no está aquí ni trae "domain" se trata como sensible.
 dominio_por_herramienta:
-  HassTurnOn: null          # se deduce de los argumentos, si no → confirmar
+  HassTurnOn: null          # se deduce de los argumentos; sin dominio → sensible
   HassTurnOff: null
   HassToggle: null
   HassLightSet: light
   HassClimateSetTemperature: climate
+  HassClimateSetFanMode: climate
   HassSetPosition: cover
   HassMediaPause: media_player
   HassMediaUnpause: media_player
   HassMediaNext: media_player
   HassMediaPrevious: media_player
   HassSetVolume: media_player
+  HassSetVolumeRelative: media_player
+  HassMediaPlayerMute: media_player
+  HassMediaPlayerUnmute: media_player
+  HassMediaSearchAndPlay: media_player
+  HassBroadcast: notify             # anuncio en los satélites
+  HassListAddItem: todo
+  HassListCompleteItem: todo
+  HassListRemoveItem: todo
+  HassShoppingListAddItem: todo
+  HassShoppingListCompleteItem: todo
+  HassVacuumCleanArea: vacuum
+  HassLawnMowerStartMowing: lawn_mower
+  HassLawnMowerDock: lawn_mower
   HassVacuumStart: vacuum
   HassVacuumReturnToBase: vacuum
   HassFanSetSpeed: fan

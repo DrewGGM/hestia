@@ -171,12 +171,47 @@ def main() -> int:
     comprobar(directiva(ha["HassTurnOn"], {"name": "Puerta"}, "s1").action == "approve",
               "HassTurnOn sin dominio pide aprobación")
 
-    # Lectura y scripts propios: nunca se bloquean.
+    # Lectura: nunca se bloquea, y leer el estado de la casa no contamina la sesión (ADR-0008).
     comprobar(directiva(ha["GetLiveContext"], {}, "s1").action is None, "GetLiveContext es lectura libre")
-    comprobar(directiva(ha["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}, "s1").action is None,
-              "el script hestia_abrir_cerradura pasa")
     for utilidad in nombres["homeassistant"]["utilidades"]:
         comprobar(directiva(utilidad, {}, "s1").action is None, f"{utilidad} (utilidad de Hermes) es lectura libre")
+    handle_function_call(ha["GetLiveContext"], {}, session_id="s6", turn_id="t1")
+    antes = len(_llamadas_hechas())
+    handle_function_call(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, session_id="s6", turn_id="t2")
+    comprobar(_llamadas_hechas()[antes:] == ["HassTurnOff"],
+              "tras leer el estado de la casa, apagar la luz se ejecuta sin preguntar")
+
+    # Seguridad de la casa: se confirma siempre, en sesión limpia o contaminada, y cada turno de nuevo.
+    handle_function_call(gw["search_gmail_messages"], {"query": "is:unread"}, session_id="s9", turn_id="t1")
+    for sesion in ("s1", "s9"):
+        claves = {directiva(ha["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}, sesion).rule_key,
+                  _get_pre_tool_call_directive_details(ha["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"},
+                                                       session_id=sesion, turn_id="t2").rule_key}
+        comprobar(len(claves) == 2 and all(c and ":sensible:" in c for c in claves),
+                  f"abrir la cerradura con el script pide aprobación en cada turno (sesión {sesion})")
+    antes = len(_llamadas_hechas())
+    handle_function_call(ha["hestia_abrir_cerradura"], {"cerradura": "lock.puerta"}, session_id="s1", turn_id="t4")
+    handle_function_call(ha["HassTurnOn"], {"name": "Portón", "domain": ["cover"]}, session_id="s1", turn_id="t5")
+    comprobar(_llamadas_hechas()[antes:] == [], "sin aprobación, ni la cerradura ni el portón llegan a Home Assistant")
+    garaje = {_get_pre_tool_call_directive_details(ha["HassTurnOn"], {"area": "Garaje", "domain": ["cover"]},
+                                                   session_id="s6", turn_id=t).rule_key for t in ("t3", "t4")}
+    comprobar(len(garaje) == 2 and all(":sensible:" in c for c in garaje),
+              "la puerta del garaje pide aprobación en cada turno en una sesión que solo leyó la casa")
+    comprobar(directiva(ha["HassTurnOff"], {"name": "Puerta", "domain": ["lock"]}, "s6").action == "block",
+              "la cerradura directa sigue bloqueada en una sesión que solo leyó la casa")
+
+    # switch y button piden aprobación salvo las entidades que el dueño lista (ADR-0009).
+    comprobar(directiva(ha["HassTurnOn"], {"name": "Estufa", "domain": ["switch"]}, "s1").action == "approve",
+              "encender un enchufe pide aprobación")
+    os.environ["HESTIA_GUARD_PERMITIDAS"] = "switch.lampara_sala, Lámpara sala"
+    antes = len(_llamadas_hechas())
+    handle_function_call(ha["HassTurnOn"], {"name": "Lámpara sala", "domain": ["switch"]}, session_id="s1", turn_id="t6")
+    handle_function_call(ha["HassTurnOn"], {"name": "Estufa", "domain": ["switch"]}, session_id="s1", turn_id="t7")
+    comprobar(_llamadas_hechas()[antes:] == ["HassTurnOn"],
+              "con HESTIA_GUARD_PERMITIDAS, el enchufe listado se ejecuta y el otro no llega sin aprobación")
+    comprobar(directiva(ha["HassTurnOn"], {"name": "Lámpara sala", "domain": ["switch"]}, "s9").action == "approve",
+              "una entidad permitida pide aprobación en una sesión contaminada")
+    del os.environ["HESTIA_GUARD_PERMITIDAS"]
 
     # Contaminación: leer un correo por el MCP de Google hace que hasta la luz pida aprobación.
     comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s2").action is None,
@@ -192,6 +227,19 @@ def main() -> int:
     handle_function_call(gw["get_events"], {}, session_id="s3", turn_id="t1")
     comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s3").action == "approve",
               "tras leer el calendario, apagar la luz pide aprobación")
+
+    # La terminal y los archivos contaminan (ADR-0008): ven /workspace y lo que un comando bajó.
+    from tools.registry import registry
+    fuentes = yaml.safe_load((ROOT / "plugins" / "hestia_guard" / "policy.yaml").read_text(encoding="utf-8"))
+    propias = [f for f in fuentes["fuentes_no_confiables"] if "*" not in f and f not in ("x_search", "consultar_lectora")]
+    faltan = [f for f in propias if registry.get_entry(f) is None]
+    comprobar(not faltan, f"las herramientas que contaminan existen en Hermes con ese nombre (faltan: {faltan})")
+    handle_function_call("terminal", {"command": "echo hola"}, session_id="s7", turn_id="t1")
+    comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s7").action == "approve",
+              "tras un comando de terminal, apagar la luz pide aprobación")
+    handle_function_call("read_file", {"path": str(ROOT / "README.md")}, session_id="s8", turn_id="t1")
+    comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s8").action == "approve",
+              "tras leer un archivo, apagar la luz pide aprobación")
 
     # Delegación: un agente de código siempre pide aprobación y se bloquea en sesión contaminada.
     comprobar(directiva("terminal", {"command": "claude-hestia -p 'x'"}, "s1").action == "approve",
@@ -213,7 +261,6 @@ def main() -> int:
         comprobar(directiva(lectura, {"entity_id": "lock.puerta"}, "s1").action is None, f"{lectura} es lectura libre")
 
     # hestia_lectora: la actuadora recibe solo el esquema fijo, sin enlaces ni campos extra.
-    from tools.registry import registry
     comprobar(registry.get_entry("consultar_lectora") is not None, "hestia_lectora registra consultar_lectora")
     r = json.loads(handle_function_call("consultar_lectora", {"pregunta": "¿correos?"}, session_id="s4"))
     comprobar("error" in r, f"sin HESTIA_LECTORA_URL, consultar_lectora responde con un error claro: {r}")

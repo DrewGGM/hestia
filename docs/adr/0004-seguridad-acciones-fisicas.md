@@ -1,6 +1,6 @@
 # ADR-0004: Confirmación humana y separación de privilegios en acciones físicas
 
-- **Estado:** aceptada (2026-10-09)
+- **Estado:** aceptada (2026-10-09). Las fuentes que contaminan, las acciones que se confirman siempre y los enchufes los ajustan el [ADR-0008](0008-marca-y-acciones-sensibles.md) y el [ADR-0009](0009-switch-y-button.md).
 
 ## Contexto
 Investigación sobre *promptware* (arXiv 2508.12175): un correo o un evento de calendario envenenado logró que un asistente abriera ventanas y encendiera una caldera. Hestia lee Gmail y Calendar, y controla la casa.

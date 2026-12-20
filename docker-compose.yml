@@ -58,7 +58,7 @@ services:
         [ -f /opt/hestia-src/.env ] || { echo "[hestia-init] falta .env (cp .env.example .env)"; exit 1; }
         umask 077
         {
-          grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|ELEVENLABS_API_KEY|GITHUB_PAT|N8N_MCP_[A-Z_]+|HESTIA_LECTORA_[A-Z_]+|TZ)=' /opt/hestia-src/.env || true
+          grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|HESTIA_GUARD_[A-Z_]+|ELEVENLABS_API_KEY|GITHUB_PAT|N8N_MCP_[A-Z_]+|HESTIA_LECTORA_[A-Z_]+|TZ)=' /opt/hestia-src/.env || true
           printf '%s\n' "LITELLM_BASE_URL=http://litellm:4000/v1" \
             "GOOGLE_WORKSPACE_MCP_URL=$$GOOGLE_WORKSPACE_MCP_URL" \
             "API_SERVER_KEY=$$API_SERVER_KEY"

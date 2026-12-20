@@ -39,6 +39,12 @@ env_requires:
   - name: HASS_TOKEN
     description: "Long-Lived Access Token del usuario NO admin 'hestia' de Home Assistant"
     required: false
+  - name: HESTIA_GUARD_PERMITIDAS
+    description: "Enchufes y botones que no piden confirmación, separados por comas: entity_id o nombre de Assist (ADR-0009)"
+    required: false
+  - name: HESTIA_GUARD_SENSIBLES
+    description: "Entidades que piden confirmación cada vez, separadas por comas: entity_id o nombre de Assist (ADR-0008)"
+    required: false
   - name: HESTIA_LECTORA_URL
     description: "URL base de la API compatible con OpenAI de la instancia lectora, sin /v1 (ADR-0006)"
     required: false

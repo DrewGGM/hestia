@@ -28,12 +28,12 @@ Ajustes → Asistentes de voz → **Exponer**:
 - **MCP Server de HA** (respeta la exposición): Añadir integración → *Model Context Protocol Server* → desactiva *Require an administrator account*. En `config.yaml` de Hestia: `mcp_servers.homeassistant.enabled: true`.
 - **Plugin `homeassistant` de Hermes** (eventos en tiempo real y control por REST): ya viene en `plugins.enabled`. Avisa por Telegram cuando cambian puertas, alarma o cerraduras (`platforms.homeassistant.extra.watch_domains`).
 
-> ⚠️ El plugin `homeassistant` llama servicios por REST y **no** respeta la exposición de Assist. Por eso existe `hestia_guard`: bloquea `lock`, `alarm_control_panel` y `homeassistant.*`, y pide confirmación para clima, persianas y scripts, venga la llamada por la vía que venga.
+> ⚠️ El plugin `homeassistant` llama servicios por REST y **no** respeta la exposición de Assist. Por eso existe `hestia_guard`: bloquea `lock`, `alarm_control_panel` y `homeassistant.*`, y pide confirmación para clima, persianas, enchufes, botones y scripts, venga la llamada por la vía que venga. Los scripts de cerradura y alarma, los garajes y los portones la piden cada vez.
 
 ### 5. Scripts con confirmación
 Copia [`config/homeassistant/hestia_scripts.yaml`](../config/homeassistant/hestia_scripts.yaml) → `/config/scripts/hestia.yaml`. Ajusta `notify.mobile_app_*` y los `entity_id`. Expón solo esos scripts.
 
-Así, "Hestia, abre la puerta" llama a `script.hestia_abrir_cerradura` → te llega una notificación al celular → solo se abre si tocas **Sí**.
+Así, "Hestia, abre la puerta" llama a `script.hestia_abrir_cerradura` → `hestia_guard` te pide la aprobación en el chat → te llega una notificación al celular → solo se abre si tocas **Sí**.
 
 ### 6. ha-mcp (opcional, avanzado)
 [ha-mcp](https://github.com/homeassistant-ai/ha-mcp) da 87 herramientas, entre ellas crear y editar automatizaciones. Es potente y crea **su propio token de admin**. Si lo usas:

@@ -4,8 +4,8 @@ Hooks:
   pre_tool_call   → bloquea o pide aprobación para acciones físicas y para delegar
                     en agentes de código (Claude Code, Codex...), según policy.yaml
   post_tool_call  → marca la sesión como contaminada si una herramienta trajo contenido externo
-                    o si un agente de código devolvió su resultado, y audita las acciones físicas
-                    y las delegaciones ejecutadas
+                    (también la terminal y los archivos) o si un agente de código devolvió su
+                    resultado, y audita las acciones físicas y las delegaciones ejecutadas
   on_session_reset / on_session_end → limpia la marca de contaminación
 Comando:
   /guard [estado|limpiar] → muestra o limpia la marca de la sesión actual
@@ -21,6 +21,25 @@ from .guard import Guard, Policy, extraer_accion, hermes_home
 log = logging.getLogger("hestia_guard")
 _guard: Optional[Guard] = None
 _last_session: Optional[str] = None
+
+
+def _lista_del_dueno(variable: str) -> Optional[set[str]]:
+    """entity_id o nombres separados por comas, del .env del perfil. None si no se puede leer."""
+    try:
+        from agent.secret_scope import get_secret
+
+        valor = get_secret(variable) or ""
+    except Exception:
+        return None
+    return {e.strip() for e in valor.split(",") if e.strip()}
+
+
+def _permitidas() -> set[str]:
+    return _lista_del_dueno("HESTIA_GUARD_PERMITIDAS") or set()
+
+
+def _sensibles_del_dueno() -> Optional[set[str]]:
+    return _lista_del_dueno("HESTIA_GUARD_SENSIBLES")
 
 
 def _on_pre_tool_call(tool_name: str = "", args: Any = None, session_id: Optional[str] = None,
@@ -75,8 +94,9 @@ def register(ctx) -> None:
         policy = Policy.load(policy_path)
     except Exception as exc:  # política ilegible: modo más estricto
         log.error("hestia_guard: no pude leer %s (%s). Todo lo físico pedirá confirmación.", policy_path, exc)
-        policy = Policy(herramientas_fisicas=["ha_call_service", "mcp__homeassistant__*"])
-    _guard = Guard(policy, audit_path=hermes_home() / "logs" / "hestia_audit.jsonl")
+        policy = Policy(herramientas_fisicas=["ha_call_service", "mcp__homeassistant__*"], sensibles=["*"])
+    _guard = Guard(policy, audit_path=hermes_home() / "logs" / "hestia_audit.jsonl", permitidas=_permitidas,
+                   sensibles_del_dueno=_sensibles_del_dueno)
 
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)

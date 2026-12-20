@@ -50,8 +50,8 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 
 Ver [`plugins/hestia_guard/`](../plugins/hestia_guard/). Hace cuatro cosas:
 
-1. **Política por dominio** (`policy.yaml`): `libre`, `confirmar` o `prohibido` por dominio y servicio de HA.
-2. **Contaminación del turno:** cuando en el turno corrió una herramienta que trae contenido externo (Gmail, web, calendario, archivos), todas las acciones físicas pasan a `confirmar`.
+1. **Política por dominio** (`policy.yaml`): `libre`, `confirmar` o `prohibido` por dominio y servicio de HA. Enchufes y botones piden confirmación salvo los que listes en `HESTIA_GUARD_PERMITIDAS` ([ADR-0009](adr/0009-switch-y-button.md)). Cerraduras, alarma, garajes, portones, gas, agua, sirenas y cámaras piden confirmación **cada vez**, aunque la sesión esté limpia ([ADR-0008](adr/0008-marca-y-acciones-sensibles.md)).
+2. **Contaminación de la sesión:** cuando corrió una herramienta que trae contenido externo (Gmail, web, calendario, la terminal, los archivos), todas las acciones físicas pasan a `confirmar`. Leer el estado de la casa no contamina.
 3. **Delegación a agentes de código:** cualquier comando que invoque `claude-hestia`, `claude`, `codex` u `opencode` pide aprobación, mostrando el encargo completo. En una sesión contaminada se **bloquea**.
 4. **Auditoría:** cada acción física y cada delegación quedan en `~/.hermes/logs/hestia_audit.jsonl`.
 

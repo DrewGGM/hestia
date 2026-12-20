@@ -104,9 +104,9 @@ hermes -p hestia cron resume hestia-briefing
 Crea las tuyas en lenguaje natural: *"Hestia, todos los viernes a las 6 pm recuérdame revisar las finanzas"*.
 
 ## Política del guardián
-Edita [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml). Por ejemplo, para que el enchufe del calentador siempre pida confirmación:
-```yaml
-confirmar:
-  - switch.turn_on        # o crea una entrada por entity en una versión futura
+Enchufes (`switch`) y botones (`button`) piden confirmación. Para los de uso diario, lístalos en el `.env` por `entity_id` o por el nombre que usa Assist, y recrea el contenedor:
+```bash
+HESTIA_GUARD_PERMITIDAS=switch.lampara_sala,Ventilador cuarto
 ```
+La lista solo vale cuando la orden dice que es un `switch` o un `button`. Un relé cuyo nombre, área o clase diga garaje o portón pregunta siempre, esté o no en la lista ([ADR-0009](adr/0009-switch-y-button.md)). Si tu portón tiene un nombre genérico, ponlo en `HESTIA_GUARD_SENSIBLES` (por `entity_id` y por nombre) y pedirá aprobación cada vez. El resto de la política está en [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml).
 Ver el estado en el chat: `/guard`. Después de leer un correo sospechoso: `/new` para empezar limpio, o `/guard limpiar` si ya lo revisaste.
