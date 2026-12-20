@@ -5,7 +5,7 @@
 name: hestia
 version: 0.1.0
 description: "Hestia: asistente personal bilingüe tipo JARVIS con domótica (Home Assistant), voz, agenda, correo y skills que se automejoran."
-hermes_requires: ">=0.21.5"
+hermes_requires: ">=1.0.7"
 author: "Andrew Garcia (DrewGGM)"
 license: "MIT"
 
@@ -16,6 +16,7 @@ distribution_owned:
   - skills
   - cron/jobs.json
   - plugins/hestia_guard
+  - plugins/hestia_lectora
   - distribution.yaml
 
 env_requires:
@@ -37,6 +38,12 @@ env_requires:
     required: false
   - name: HASS_TOKEN
     description: "Long-Lived Access Token del usuario NO admin 'hestia' de Home Assistant"
+    required: false
+  - name: HESTIA_LECTORA_URL
+    description: "URL base de la API compatible con OpenAI de la instancia lectora, sin /v1 (ADR-0006)"
+    required: false
+  - name: HESTIA_LECTORA_KEY
+    description: "Clave de la API de la instancia lectora"
     required: false
   - name: ELEVENLABS_API_KEY
     description: "Opcional: voz premium (la misma voz en ES y EN)"

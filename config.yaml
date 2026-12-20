@@ -2,7 +2,7 @@
 # Hestia · Configuración del perfil de Hermes Agent
 # Se instala como ~/.hermes/profiles/hestia/config.yaml.
 # Referencia completa: https://hermes-agent.nousresearch.com/docs/user-guide/configuration
-# Las variables ${VAR} se resuelven desde el .env del perfil o del contenedor.
+# Las variables ${VAR} se resuelven desde el .env del perfil (en Docker lo escribe hestia-init, ADR-0007).
 # Ojo: en `hermes profile update` este archivo se CONSERVA (tus ajustes locales ganan).
 #      Usa --force-config para traer la versión nueva del repo.
 # ─────────────────────────────────────────────────────────────
@@ -27,11 +27,6 @@ fallback_providers:
 # Si el modelo local falla o no le cabe el contexto, LiteLLM las sube a hestia-smart.
 auxiliary:
   title_generation:
-    base_url: ${LITELLM_BASE_URL}
-    api_key: ${LITELLM_MASTER_KEY}
-    model: hestia-fast
-    timeout: 60
-  session_search:
     base_url: ${LITELLM_BASE_URL}
     api_key: ${LITELLM_MASTER_KEY}
     model: hestia-fast

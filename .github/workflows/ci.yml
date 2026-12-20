@@ -12,8 +12,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - run: pip install pytest pyyaml
@@ -28,11 +28,23 @@ jobs:
         run: shellcheck -S warning scripts/*.sh
 
   image:
-    # Construye la imagen hestia-agent (Hermes + Claude Code) y comprueba que el CLI y el wrapper existen
+    # Construye la imagen hestia-agent (Hermes + Claude Code) y prueba los plugins dentro de Hermes
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: docker build
         run: |
           docker build -f docker/Dockerfile -t hestia-agent:ci .
           docker run --rm --entrypoint sh hestia-agent:ci -c 'claude --version && test -x /usr/local/bin/claude-hestia'
+      - name: plugins dentro de Hermes
+        run: |
+          docker run --rm -v "$PWD:/opt/hestia-src:ro" -w /opt/hermes \
+            --entrypoint /opt/hermes/.venv/bin/python hestia-agent:ci /opt/hestia-src/tests/hermes/verificar_plugins.py
+      - name: la distribución se instala
+        # Sin el arranque s6, igual que hestia-init en el compose: ese arranque levanta un gateway.
+        run: |
+          docker run --rm --init -u hermes -e HOME=/opt/data -v "$PWD:/opt/hestia-src:ro" --entrypoint sh hestia-agent:ci -c 'set -e
+            hermes profile install /opt/hestia-src --force --yes >/dev/null
+            COLUMNS=200 hermes -p hestia plugins list > /tmp/plugins.txt
+            grep -E "hestia_guard +[^ ]+ enabled" /tmp/plugins.txt
+            grep -E "hestia_lectora +[^ ]+ not enabled" /tmp/plugins.txt'

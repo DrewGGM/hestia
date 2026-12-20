@@ -59,7 +59,7 @@ def register(ctx):
     ctx.register_command("micomando", handler)
 ```
 
-Referencia: [plugins de Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins). El ejemplo completo es [`plugins/hestia_guard`](../plugins/hestia_guard/) con sus [pruebas](../tests/test_guard.py).
+Referencia: [plugins de Hermes](https://hermes-agent.nousresearch.com/docs/user-guide/features/plugins). El ejemplo completo es [`plugins/hestia_guard`](../plugins/hestia_guard/) con sus [pruebas](../tests/test_guard.py). [`tests/hermes/verificar_plugins.py`](../tests/hermes/verificar_plugins.py) carga los plugins en Hermes de verdad (lo corre el CI dentro de la imagen): si tu plugin registra herramientas o hooks, añade ahí su caso.
 
 Para que el plugin viaje con la distribución, agrégalo a `distribution_owned` en [`distribution.yaml`](../distribution.yaml) y a `plugins.enabled` en [`config.yaml`](../config.yaml).
 

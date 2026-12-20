@@ -69,7 +69,7 @@ Para que Hestia use un modelo **solo local**, cambia `hestia-smart` a `ollama_ch
 Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto de mi-web"*, ella le pasa el encargo al **CLI oficial de Claude Code**, que trabaja en el repo con tu plan Pro/Max. Te pide aprobación antes de cada encargo (skill [`delegar-claude-code`](../skills/desarrollo/delegar-claude-code/SKILL.md)).
 
 **Docker**
-1. En `.env`, apunta `HESTIA_WORKSPACE` a la carpeta de tus proyectos (en Windows, con barras normales: `C:/Users/tu-usuario/proyectos`) y reinicia con `docker compose up -d`. Se monta en `/workspace`.
+1. En `.env`, apunta `HESTIA_WORKSPACE` a la carpeta de tus proyectos (en Windows, con barras normales: `C:/Users/tu-usuario/proyectos`) y reinicia con `docker compose up -d`. Se monta en `/workspace`. Que no contenga la carpeta de Hestia: el agente leería el `.env` (`scripts/doctor.sh` lo revisa).
 2. En tu PC, en una terminal aparte, corre `claude setup-token`. Inicias sesión en el navegador y te muestra un token `sk-ant-oat01-…` válido por un año.
 3. Corre `./scripts/claude-code-login.sh` y pega el token (no se muestra). El script lo guarda en el volumen con permisos 600 y prueba que funciona.
 

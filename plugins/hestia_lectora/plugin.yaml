@@ -1,0 +1,6 @@
+name: hestia_lectora
+version: 0.1.0
+description: >-
+  Puente de la instancia actuadora de Hestia hacia la instancia lectora. La actuadora nunca lee
+  correo, web ni calendario: pide un resumen estructurado a la lectora, que no tiene acceso a la casa.
+author: Andrew Garcia

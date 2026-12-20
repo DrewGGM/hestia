@@ -44,7 +44,9 @@ Qué pasa al arrancar:
 0. La primera vez, Compose construye la imagen `hestia-agent`: la oficial de Hermes más el CLI de Claude Code ([`docker/Dockerfile`](../docker/Dockerfile)).
 1. `hestia-init` instala la distribución (este repo) como perfil `hestia` dentro del volumen de Hermes e instala el plugin `homeassistant`.
 2. `litellm` levanta el router de modelos en `:4000`.
-3. `hestia` arranca el gateway: Telegram, cron, eventos de HA, la API en `:8642` y el dashboard en `:9119`.
+3. `hestia` arranca el gateway de Hermes, que atiende el perfil `hestia`: Telegram, cron, eventos de HA, la API en `:8642/p/hestia/v1` y la Webapp en `:9120` (usuario y contraseña de `HESTIA_PANEL_*`).
+
+`hestia-init` copia al perfil `hestia` las claves de tu `.env` que usa el agente: edita siempre el `.env` del repo y luego `docker compose up -d --force-recreate hestia-init hestia` (ADR-0007).
 
 Verifica:
 ```bash
@@ -97,7 +99,7 @@ Escríbele a tu bot de Telegram: *"Hola Hestia, ¿quién eres?"*.
    ```json
    { "grants": [ { "src": ["tag:hestia"], "dst": ["tag:ha"], "ip": ["tcp:8123"] } ] }
    ```
-4. Dashboard: `--profile remote` con `CLOUDFLARE_TUNNEL_TOKEN`. En Cloudflare Zero Trust, crea la ruta pública hacia `http://hestia:9119` **protegida con Access** (tu correo).
+4. Webapp: `--profile remote` con `CLOUDFLARE_TUNNEL_TOKEN`. En Cloudflare Zero Trust, crea la ruta pública hacia `http://hestia:9120` **protegida con Access** (tu correo).
 5. Si quieres el modelo local de tu PC con GPU: `OLLAMA_API_BASE=http://<ip-tailscale-del-pc>:11434`.
 6. Google OAuth en un VPS: haz el primer login con un túnel SSH (`ssh -L 8000:localhost:8000 vps`) y abre la URL de autorización en tu navegador.
 

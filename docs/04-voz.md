@@ -49,7 +49,7 @@ Hestia expone una **API compatible con OpenAI** en `:8642` (el API server de Her
 
 1. Instala por HACS **Extended OpenAI Conversation** (o cualquier integración de conversación que acepte *Base URL* OpenAI-compatible).
 2. Configúrala con:
-   - **Base URL:** `http://<host-docker>:8642/v1`
+   - **Base URL:** `http://<host-docker>:8642/p/hestia/v1`
    - **API key:** el valor de `HESTIA_API_KEY`
    - **Modelo:** `hestia`
    - **Funciones:** desactívalas o déjalas vacías. Hestia controla la casa con sus propias herramientas (MCP de HA + plugin), con el guardián activo.
@@ -57,7 +57,7 @@ Hestia expone una **API compatible con OpenAI** en `:8642` (el API server de Her
 
 > 🔎 **Por verificar en tu instalación:** que la integración elegida no inyecte sus propias funciones de HA. Si lo hace, Hestia vería dos juegos de herramientas. Prueba primero con "¿qué hora es?" y "¿qué tengo hoy?".
 
-**Aprobaciones desde la voz:** si `hestia_guard` pide confirmación durante una petición de voz, la ejecución queda en espera. Apruébala desde Telegram o el dashboard. Si nadie responde, se deniega por timeout. Es intencional: nadie puede abrir nada gritando cerca de un micrófono.
+**Aprobaciones desde la voz:** si `hestia_guard` pide confirmación durante una petición de voz, la ejecución queda en espera. Apruébala desde Telegram o la Webapp. Si nadie responde, se deniega por timeout. Es intencional: nadie puede abrir nada gritando cerca de un micrófono.
 
 ### Hardware de satélites
 | Opción | Precio aprox. | Notas |

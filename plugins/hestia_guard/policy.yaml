@@ -35,6 +35,8 @@ confirmar:
   - automation        # activar o desactivar automatizaciones
   - camera
   - siren
+  - scene.apply       # fijan el estado de cualquier entidad; con una cerradura adentro, se bloquean
+  - scene.create
 
 prohibido:
   - lock              # usa script.hestia_abrir_cerradura
@@ -51,24 +53,32 @@ prohibido:
 
 # Herramientas que traen contenido NO confiable al contexto.
 # Después de usarlas, toda acción física de esa sesión pide confirmación.
-# Patrones glob sobre el nombre de la herramienta.
+# Patrones glob sobre el nombre que registra Hermes: mcp__<servidor>__<herramienta> para MCP.
+# Google Workspace entero: correo, invitaciones del calendario, tareas y documentos compartidos
+# los puede escribir cualquiera (get_events no lleva "calendar" en el nombre).
 fuentes_no_confiables:
   - "web_search"
   - "web_extract"
+  - "x_search"
+  - "vision_analyze"      # una imagen o una captura también puede traer texto con instrucciones
+  - "video_analyze"
+  - "computer_use"
   - "browser_*"
-  - "mcp__google_workspace__*gmail*"
-  - "mcp__google_workspace__*calendar*"
-  - "mcp__google_workspace__*drive*"
-  - "mcp__google_workspace__*docs*"
+  - "delegate_task"       # el resumen de un subagente puede traer lo que ese subagente leyó
+  - "consultar_lectora"   # resumen saneado, pero escrito a partir de contenido ajeno (hestia_lectora)
+  - "mcp__google_workspace__*"
   - "mcp__github__*"
   - "mcp__n8n__*"
 
 # Delegación a agentes de código (Claude Code con tu suscripción, Codex, OpenCode).
 # Ejecutan código real: SIEMPRE piden confirmación (mostrando el encargo completo)
 # y se BLOQUEAN si la sesión leyó contenido externo. Ver la skill delegar-claude-code.
+# Lo que devuelve un agente de código contamina la sesión. Los subagentes de Hermes (delegate_task)
+# corren con su propia sesión y no heredan la marca: en una sesión contaminada piden confirmación.
 delegacion:
   herramientas: ["terminal"]
   comandos: ["claude-hestia", "claude", "codex", "opencode"]
+  subagentes: ["delegate_task"]
 
 # Herramientas que actúan sobre el mundo físico (Home Assistant).
 herramientas_fisicas:
@@ -76,11 +86,13 @@ herramientas_fisicas:
   - "mcp__homeassistant__*"
 
 # Herramientas físicas de solo lectura (nunca se bloquean).
+# get_prompt, list_prompts, list_resources y read_resource las añade Hermes a cada servidor MCP.
 lectura_fisica:
   - "mcp__homeassistant__GetLiveContext"
   - "mcp__homeassistant__GetDateTime"
   - "mcp__homeassistant__get_*"
   - "mcp__homeassistant__list_*"
+  - "mcp__homeassistant__read_resource"
   - "mcp__homeassistant__search_*"
 
 # Herramientas del MCP de Home Assistant y el dominio que controlan,

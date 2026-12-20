@@ -12,12 +12,14 @@ from pathlib import Path
 from typing import Any, Optional
 
 LIBRE, CONFIRMAR, PROHIBIDO = "libre", "confirmar", "prohibido"
+_ORDEN = {PROHIBIDO: 0, CONFIRMAR: 1, LIBRE: 2}
 
 _ENTITY_RE = re.compile(r"^([a-z_][a-z0-9_]*)\.[a-z0-9_]+$")
 
 # Valores por defecto de la delegación: se usan también si policy.yaml no se puede leer.
 DELEGACION_HERRAMIENTAS = ["terminal"]
 DELEGACION_COMANDOS = ["claude-hestia", "claude", "codex", "opencode"]
+DELEGACION_SUBAGENTES = ["delegate_task"]
 
 
 @dataclass
@@ -31,6 +33,7 @@ class Policy:
     dominio_por_herramienta: dict[str, Optional[str]] = field(default_factory=dict)
     delegacion_herramientas: list[str] = field(default_factory=lambda: list(DELEGACION_HERRAMIENTAS))
     delegacion_comandos: list[str] = field(default_factory=lambda: list(DELEGACION_COMANDOS))
+    delegacion_subagentes: list[str] = field(default_factory=lambda: list(DELEGACION_SUBAGENTES))
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Policy":
@@ -44,6 +47,7 @@ class Policy:
             dominio_por_herramienta=dict(data.get("dominio_por_herramienta") or {}),
             delegacion_herramientas=list((data.get("delegacion") or {}).get("herramientas") or DELEGACION_HERRAMIENTAS),
             delegacion_comandos=list((data.get("delegacion") or {}).get("comandos") or DELEGACION_COMANDOS),
+            delegacion_subagentes=list((data.get("delegacion") or {}).get("subagentes") or DELEGACION_SUBAGENTES),
         )
 
     @classmethod
@@ -72,14 +76,47 @@ def _match(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(name, p) for p in patterns)
 
 
-def _domain_of(entity: Any) -> Optional[str]:
-    if isinstance(entity, list):
-        entity = entity[0] if entity else None
-    if isinstance(entity, str):
-        m = _ENTITY_RE.match(entity.strip())
-        if m:
-            return m.group(1)
-    return None
+def _minusculas(valor: Any) -> Optional[str]:
+    # Home Assistant acepta "Lock" o "UNLOCK" y los pasa a minúsculas: la política también.
+    if not isinstance(valor, str):
+        return None
+    return valor.strip().lower() or None
+
+
+def _entidades(args: dict[str, Any]) -> list[str]:
+    """Todas las entidades que nombra la llamada: en los argumentos, en target y en data.
+
+    data.entities y data.snapshot_entities son de scene.apply y scene.create, que fijan el estado de
+    cualquier entidad: {"lock.puerta": "unlocked"} es abrir la puerta.
+    """
+    encontradas: list[str] = []
+    data = args.get("data")
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except ValueError:
+            data = None
+    for fuente in (args, args.get("target"), data):
+        if not isinstance(fuente, dict):
+            continue
+        for clave in ("entity_id", "entity", "entities", "snapshot_entities"):
+            valor = fuente.get(clave)
+            if isinstance(valor, dict):
+                valor = list(valor)
+            elif isinstance(valor, str):
+                valor = valor.split(",")
+            if isinstance(valor, list):
+                encontradas += [e.strip().lower() for e in valor if isinstance(e, str) and e.strip()]
+    return encontradas
+
+
+def _dominios_de(entidades: list[str]) -> list[str]:
+    return [m.group(1) for m in map(_ENTITY_RE.match, entidades) if m]
+
+
+def _mas_estricto(dominios: list[Optional[str]], service: Optional[str], policy: "Policy") -> Optional[str]:
+    candidatos = [d for d in dominios if d]
+    return min(candidatos, key=lambda d: _ORDEN[policy.nivel(d, service)], default=None)
 
 
 def comando_delegado(command: Any, comandos: list[str]) -> Optional[str]:
@@ -98,25 +135,30 @@ def comando_delegado(command: Any, comandos: list[str]) -> Optional[str]:
 def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Devuelve (domain, service, entity) de una llamada física. Si no se puede saber, cada valor queda en None."""
     args = args or {}
-    entity = args.get("entity_id") or args.get("entity") or (args.get("target") or {}).get("entity_id")
+    entidades = _entidades(args)
+    entity = entidades[0] if entidades else None
     if tool_name == "ha_call_service":
-        domain = args.get("domain") or _domain_of(entity)
-        return domain, args.get("service"), entity if isinstance(entity, str) else None
+        # Manda el más estricto entre el dominio pedido y el de cada entidad: scene.apply sobre una
+        # cerradura es una cerradura.
+        service = _minusculas(args.get("service"))
+        domain = _mas_estricto([_minusculas(args.get("domain"))] + _dominios_de(entidades), service, policy)
+        return domain, service, entity
 
-    # MCP: mcp__homeassistant__<Tool>
+    # MCP: Hermes registra mcp__<servidor>__<herramienta> (tests/hermes/nombres.json)
     short = tool_name.split("__")[-1]
     # Los scripts expuestos a Assist aparecen como herramientas con su propio nombre.
     if short.startswith("hestia_") or short.startswith("script_"):
         return "script", short.removeprefix("script_"), None
-    domain = None
+    # Las intenciones sin servicio equivalente conservan su nombre: el mensaje de aprobación dice qué se pidió.
+    service = {"HassTurnOn": "turn_on", "HassTurnOff": "turn_off", "HassToggle": "toggle"}.get(short, short)
     raw_domain = args.get("domain")
-    if isinstance(raw_domain, list) and len(raw_domain) == 1:
-        domain = raw_domain[0]
-    elif isinstance(raw_domain, str):
-        domain = raw_domain
-    domain = domain or policy.dominio_por_herramienta.get(short) or _domain_of(entity)
-    service = {"HassTurnOn": "turn_on", "HassTurnOff": "turn_off", "HassToggle": "toggle"}.get(short)
-    return domain, service, args.get("name") or (entity if isinstance(entity, str) else None)
+    pedidos = raw_domain if isinstance(raw_domain, list) else [raw_domain]
+    # Manda el más estricto entre los dominios pedidos, los de las entidades y el que la herramienta
+    # controla: ["light", "lock"] se trata como lock, y HassClimateSetTemperature siempre es climate.
+    candidatos = [_minusculas(d) for d in pedidos] + _dominios_de(entidades)
+    candidatos.append(policy.dominio_por_herramienta.get(short))
+    domain = _mas_estricto(candidatos, service, policy)
+    return domain, service, args.get("name") or entity
 
 
 class Guard:
@@ -130,9 +172,13 @@ class Guard:
 
     # ── contaminación ──────────────────────────────────────────
     def marcar_si_no_confiable(self, tool_name: str, session_id: Optional[str]) -> None:
-        if session_id and _match(tool_name, self.policy.fuentes_no_confiables):
+        if _match(tool_name, self.policy.fuentes_no_confiables):
+            self.contaminar(session_id, tool_name)
+
+    def contaminar(self, session_id: Optional[str], origen: str) -> None:
+        if session_id:
             with self._lock:
-                self._tainted.setdefault(session_id, tool_name)
+                self._tainted.setdefault(session_id, origen)
 
     def contaminada(self, session_id: Optional[str]) -> Optional[str]:
         with self._lock:
@@ -179,12 +225,31 @@ class Guard:
             "rule_key": f"hestia_guard:delegacion:{session_id}:{turn_id or time.time()}",
         }
 
+    def _decidir_subagente(self, tool_name: str, session_id: Optional[str],
+                           turn_id: Optional[str]) -> Optional[dict[str, str]]:
+        # Un subagente corre con su propia sesión: no hereda la marca y sus acciones libres no preguntan.
+        origen = self.contaminada(session_id)
+        if not origen:
+            return None
+        self.auditar("aprobacion", tool_name, "subagente", session_id, CONFIRMAR, origen)
+        return {
+            "action": "approve",
+            "message": (
+                f"⚠️ Hestia quiere lanzar un subagente, pero en esta conversación se leyó contenido externo "
+                f"({origen}). El subagente no hereda esa marca: sus acciones en la casa no pedirían "
+                "confirmación. ¿Lo autorizas?"
+            ),
+            "rule_key": f"hestia_guard:subagente:{session_id}:{turn_id or time.time()}",
+        }
+
     def decidir(self, tool_name: str, args: dict[str, Any], session_id: Optional[str] = None,
                 turn_id: Optional[str] = None) -> Optional[dict[str, str]]:
         """Directiva para pre_tool_call: None (permitir), block o approve."""
         agente = self.delegacion(tool_name, args)
         if agente:
             return self._decidir_delegacion(tool_name, agente, args, session_id, turn_id)
+        if _match(tool_name, self.policy.delegacion_subagentes):
+            return self._decidir_subagente(tool_name, session_id, turn_id)
         if not self.es_fisica(tool_name):
             return None
         domain, service, entity = extraer_accion(tool_name, args, self.policy)

@@ -4,7 +4,8 @@ Hooks:
   pre_tool_call   → bloquea o pide aprobación para acciones físicas y para delegar
                     en agentes de código (Claude Code, Codex...), según policy.yaml
   post_tool_call  → marca la sesión como contaminada si una herramienta trajo contenido externo
-                    y audita las acciones físicas y las delegaciones ejecutadas
+                    o si un agente de código devolvió su resultado, y audita las acciones físicas
+                    y las delegaciones ejecutadas
   on_session_reset / on_session_end → limpia la marca de contaminación
 Comando:
   /guard [estado|limpiar] → muestra o limpia la marca de la sesión actual
@@ -40,6 +41,8 @@ def _on_post_tool_call(tool_name: str = "", args: Any = None, result: Any = None
     agente = _guard.delegacion(tool_name, args)
     if agente:
         _guard.auditar("ejecutado", tool_name, f"delegar → {agente}", session_id, status=status)
+        # Lo que devuelve un agente de código pudo salir de cualquier archivo o página que leyó.
+        _guard.contaminar(session_id, f"delegar → {agente}")
     elif _guard.es_fisica(tool_name):
         domain, service, entity = extraer_accion(tool_name, args, _guard.policy)
         _guard.auditar("ejecutado", tool_name, f"{domain}.{service}" + (f" → {entity}" if entity else ""),

@@ -8,7 +8,7 @@
 Hestia está construida sobre [Hermes Agent](https://github.com/NousResearch/hermes-agent) y [Home Assistant](https://www.home-assistant.io/).
 
 [![CI](https://github.com/DrewGGM/hestia/actions/workflows/ci.yml/badge.svg)](https://github.com/DrewGGM/hestia/actions/workflows/ci.yml)
-![Hermes](https://img.shields.io/badge/Hermes_Agent-v0.21.6-7c3aed)
+![Hermes](https://img.shields.io/badge/Hermes_Agent-v1.0.7-7c3aed)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Estado](https://img.shields.io/badge/estado-fase_1-orange)
 
@@ -136,7 +136,7 @@ Un asistente que lee tu correo **y** abre tu puerta es un objetivo. Esto es lo q
 
 ## Estado
 
-🚧 **Fase 1 en curso.** Ya están la investigación, la arquitectura, la distribución de Hermes, las skills, el plugin de seguridad (probado y validado por `hermes plugins validate`) y el stack Docker. Siguen la casa y la voz (fase 2). Ver el [roadmap](docs/08-roadmap.md).
+🚧 **Fase 1 en curso.** Ya están la investigación, la arquitectura, la distribución de Hermes, las skills, el plugin de seguridad (probado en CI dentro de Hermes v1.0.7) y el stack Docker. Siguen la casa y la voz (fase 2). Ver el [roadmap](docs/08-roadmap.md).
 
 ## Desarrollo
 

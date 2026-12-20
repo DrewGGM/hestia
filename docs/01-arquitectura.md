@@ -18,7 +18,7 @@ flowchart TB
     SAT["Satélites de voz<br/>HA Voice PE / ESP32-S3<br/>(wake word on-device)"]
     PC["Voz en el PC<br/>Hermes voice mode<br/>(wake word + push-to-talk)"]
     TG["Telegram / WhatsApp<br/>texto + notas de voz"]
-    WEB["Dashboard web<br/>(Hermes web / HA)"]
+    WEB["Webapp<br/>(Hermes / HA)"]
   end
 
   subgraph Voz["2 · Voz"]
@@ -108,7 +108,7 @@ flowchart TB
   ├─ hermes (gateway) ─ litellm ─ ollama (GPU)
   ├─ wyoming whisper/piper/openwakeword
   └─ home assistant (o uno existente en la red)
-Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para el dashboard)
+Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)
 ```
 
 ### B. Cerebro en VPS, casa en local
@@ -122,7 +122,7 @@ El VPS **nunca** abre puertos. Toda la comunicación con la casa pasa por la tai
 ## Estructura del repositorio
 
 El repo cumple dos funciones a la vez:
-1. Es una **distribución de perfil de Hermes**: `distribution.yaml`, `SOUL.md`, `config.yaml`, `skills/`, `cron/` y `plugins/hestia_guard`. Se instala con `hermes profile install github.com/DrewGGM/hestia`.
+1. Es una **distribución de perfil de Hermes**: `distribution.yaml`, `SOUL.md`, `config.yaml`, `skills/`, `cron/` y `plugins/` (`hestia_guard`, `hestia_lectora`). Se instala con `hermes profile install github.com/DrewGGM/hestia`.
 2. Es la **infraestructura** que la rodea: Docker, LiteLLM, voz, Home Assistant y documentación. El instalador de Hermes ignora esta parte.
 
 ```
@@ -133,6 +133,7 @@ hestia/
 ├── skills/                     # skills (SKILL.md, estándar agentskills.io)
 ├── cron/jobs.json              # tareas programadas (se instalan pausadas)
 ├── plugins/hestia_guard/       # plugin de seguridad (confirmaciones + auditoría)
+├── plugins/hestia_lectora/     # la actuadora pregunta a la lectora (ADR-0006)
 ├── docker-compose.yml          # stack con profiles: local, voice, home, workspace, remote
 ├── compose.gpu.yaml            # override para GPU NVIDIA
 ├── .env.example                # todas las variables documentadas (sin secretos)

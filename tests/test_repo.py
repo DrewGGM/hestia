@@ -94,3 +94,15 @@ def test_suscripcion_aislada():
     assert cfg["auth"]["adopt_external_logins"] is False
     env_example = (ROOT / ".env.example").read_text(encoding="utf-8")
     assert not re.search(r"^\s*#?\s*(CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_TOKEN)=", env_example, re.M)
+
+
+def test_version_de_hermes_coherente():
+    """Dockerfile, compose, .env.example y el badge del README fijan la misma versión, y nombres.json salió de ella."""
+    dockerfile = re.search(r"ARG HERMES_VERSION=(\S+)", (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8"))[1]
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    env = re.search(r"^HERMES_VERSION=(\S+)", (ROOT / ".env.example").read_text(encoding="utf-8"), re.M)[1]
+    nombres = json.loads((ROOT / "tests" / "hermes" / "nombres.json").read_text(encoding="utf-8"))["hermes"]
+    assert set(re.findall(r"\$\{HERMES_VERSION:-([^}]+)\}", compose)) == {dockerfile}
+    assert env == dockerfile
+    assert f"Hermes_Agent-{dockerfile}-" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert nombres == dockerfile, "regenera tests/hermes/nombres.json con verificar_plugins.py --nombres"

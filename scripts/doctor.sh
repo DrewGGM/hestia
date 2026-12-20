@@ -20,8 +20,14 @@ if [ -f .env ]; then
   else fail "Falta OPENROUTER_API_KEY (o ANTHROPIC_API_KEY)"; fi
   case "${LITELLM_MASTER_KEY:-}" in ""|*cambia-esto*) fail "LITELLM_MASTER_KEY sin cambiar";; *) ok "LITELLM_MASTER_KEY definida";; esac
   case "${HESTIA_API_KEY:-}" in ""|*cambia-esto*) fail "HESTIA_API_KEY sin cambiar";; *) ok "HESTIA_API_KEY definida";; esac
+  case "${HESTIA_PANEL_CLAVE:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_CLAVE sin cambiar: la Webapp quedaría con la clave publicada";; *) ok "HESTIA_PANEL_CLAVE definida";; esac
+  case "${HESTIA_PANEL_SECRETO:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_SECRETO sin cambiar";; *) ok "HESTIA_PANEL_SECRETO definido";; esac
   [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && { [ -n "${TELEGRAM_ALLOWED_USERS:-}" ] && ok "Telegram con allowlist" || fail "TELEGRAM_BOT_TOKEN sin TELEGRAM_ALLOWED_USERS: cualquiera podría hablarle"; } || warn "Telegram no configurado"
   [ -n "${HASS_TOKEN:-}" ] && ok "Home Assistant configurado" || warn "Home Assistant no configurado (fase 2)"
+  ws=$(cd "${HESTIA_WORKSPACE:-./workspace}" 2>/dev/null && pwd -P || true)
+  case "$(pwd -P)/" in
+    "${ws:-/nonexistent}"/*) fail "HESTIA_WORKSPACE contiene este repo: el agente leería .env en /workspace";;
+  esac
   if [ "$(stat -c %a .env 2>/dev/null || echo 600)" != "600" ]; then warn ".env debería tener permisos 600 (chmod 600 .env)"; fi
 fi
 
@@ -39,8 +45,8 @@ echo "─ Servicios"
 if curl -fsS -m 5 -H "Authorization: Bearer ${LITELLM_MASTER_KEY:-}" http://127.0.0.1:4000/v1/models >/dev/null 2>&1; then
   ok "LiteLLM responde en :4000"
 else fail "LiteLLM no responde en :4000"; fi
-code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "Authorization: Bearer ${HESTIA_API_KEY:-}" http://127.0.0.1:8642/v1/models || true)
-[ "$code" = "200" ] && ok "API de Hestia responde en :8642" || warn "API de Hestia en :8642 devolvió ${code:-nada}"
+code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "Authorization: Bearer ${HESTIA_API_KEY:-}" http://127.0.0.1:8642/p/hestia/v1/models || true)
+[ "$code" = "200" ] && ok "API de Hestia responde en :8642/p/hestia/v1" || warn "API de Hestia en :8642/p/hestia/v1 devolvió ${code:-nada}"  # gitleaks:allow (referencia a la variable, no una clave)
 if docker compose exec -T hestia hermes -p hestia plugins list 2>/dev/null | grep -q hestia_guard; then
   ok "plugin hestia_guard cargado"
 else warn "no pude confirmar el plugin hestia_guard (docker compose exec hestia hermes -p hestia plugins list)"; fi
