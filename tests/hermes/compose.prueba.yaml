@@ -17,6 +17,5 @@ services:
     image: hestia-agent:${HERMES_VERSION:-v1.0.7}
     entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/prueba/modelo_falso.py", "4000"]
     command: !reset []
-    env_file: !reset []
     volumes: !override
       - ./tests/hermes:/opt/prueba:ro

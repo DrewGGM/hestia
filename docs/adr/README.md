@@ -12,3 +12,4 @@
 | [0008](0008-marca-y-acciones-sensibles.md) | La terminal y los archivos marcan la sesión; la seguridad de la casa se confirma siempre |
 | [0009](0009-switch-y-button.md) | Enchufes y botones piden confirmación, salvo los que el dueño lista |
 | [0010](0010-gateway-separado-del-agente.md) | La terminal del agente corre en un sandbox aparte del gateway |
+| [0011](0011-litellm-1-114.md) | LiteLLM v1.114.2, solo con sus claves, y healthchecks |

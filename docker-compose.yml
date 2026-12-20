@@ -107,11 +107,17 @@ services:
     ports:
       - "127.0.0.1:8642:8642"           # API OpenAI-compatible (Home Assistant → Hestia)
       - "127.0.0.1:9120:9120"           # Webapp (pide usuario y contraseña)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8642/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     depends_on:
       hestia-init:
         condition: service_completed_successfully
       litellm:
-        condition: service_started
+        condition: service_healthy
       hestia-sandbox:
         condition: service_healthy
     deploy:
@@ -121,17 +127,29 @@ services:
 
   # Router de modelos: un endpoint para Claude, Ollama y OpenRouter (config/litellm/config.yaml)
   litellm:
-    # Versión fijada a propósito: las versiones 1.82.7 y 1.82.8 de PyPI traían malware.
-    image: ghcr.io/berriai/litellm:${LITELLM_VERSION:-v1.98.1}
+    # Versión fijada a propósito: las versiones 1.82.7 y 1.82.8 de PyPI traían malware (ADR-0011).
+    # Desde la 1.111 corre sin root (uid 65532): config/litellm/config.yaml debe ser legible por todos.
+    image: ghcr.io/berriai/litellm:${LITELLM_VERSION:-v1.114.2}
     restart: unless-stopped
     command: ["--config", "/app/config.yaml", "--port", "4000"]
-    env_file: .env
+    # Sin env_file: el router solo recibe sus claves, no las del panel, Telegram o Home Assistant.
     environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Define LITELLM_MASTER_KEY en .env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://ollama:11434}
     volumes:
       - ./config/litellm/config.yaml:/app/config.yaml:ro
     ports:
       - "127.0.0.1:4000:4000"
+    # La imagen no trae curl; este es el healthcheck del compose oficial de LiteLLM.
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:4000/health/liveliness', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
 
   # ── profile: local ────────────────────────────────────────
   ollama:
@@ -145,6 +163,13 @@ services:
       - ollama:/root/.ollama
     ports:
       - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
 
   ollama-pull:
     image: ollama/ollama:${OLLAMA_VERSION:-latest}
@@ -152,8 +177,10 @@ services:
     restart: "no"
     environment:
       OLLAMA_HOST: ollama:11434
-    entrypoint: ["sh", "-c", "sleep 3 && ollama pull ${OLLAMA_MODEL:-qwen3.5:4b}"]
-    depends_on: [ollama]
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-qwen3.5:4b}"]
+    depends_on:
+      ollama:
+        condition: service_healthy
 
   # ── profile: voice (pipeline de voz de Home Assistant) ────
   whisper:

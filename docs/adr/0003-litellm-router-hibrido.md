@@ -6,7 +6,7 @@
 Queremos privacidad y latencia baja en las órdenes simples, y potencia en las tareas complejas. La documentación de HA advierte que los modelos pequeños fallan más al controlar la casa, y Hermes pide ≥64k de contexto cuando el modelo principal es Ollama.
 
 ## Decisión
-- **LiteLLM proxy** (versión fijada **≥1.83.0**) expone un único endpoint OpenAI-compatible con estos alias:
+- **LiteLLM proxy** (versión fijada; hoy v1.114.2, [ADR-0011](0011-litellm-1-114.md)) expone un único endpoint OpenAI-compatible con estos alias:
   - `hestia-smart` → Claude (modelo principal de Hermes)
   - `hestia-fast` → Ollama local (tareas auxiliares: compresión, resúmenes cortos, clasificación)
   - `hestia-backup` → OpenRouter (fallback)
