@@ -9,14 +9,15 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 
 ## Fase 1: Cerebro + chat (semana 1)
 **Meta:** hablar con Hestia por Telegram (texto y notas de voz) y desde la terminal del PC.
-- [x] `docker compose up -d`: Hermes v1.0.7 + LiteLLM arrancan y la API responde en `/p/hestia/v1` (ADR-0007), probado a mano
+- [x] `docker compose up -d`: Hermes v1.0.7 + LiteLLM v1.114.2 arrancan sanos y la API responde en `/p/hestia/v1` (ADR-0007, ADR-0011), probado en CI con un modelo falso
 - [ ] Primera conversación real con una key de OpenRouter
 - [ ] Claude vía OpenRouter (Haiku a diario, Sonnet/Opus bajo demanda) y Ollama `qwen3.5:4b` como modelo auxiliar
 - [ ] Delegar programación a Claude Code con la suscripción Pro/Max (`delegar-claude-code`, ADR-0005)
 - [ ] Personalidad de Hestia (`SOUL.md`) bilingüe
 - [ ] Gateway de Telegram con allowlist
 - [ ] Skills: `briefing-diario`, `captura-rapida`
-- [x] Plugin `hestia_guard` activo, probado en CI dentro de Hermes con servidores MCP falsos (`tests/hermes`)
+- [x] Plugin `hestia_guard` activo, probado en CI dentro de Hermes con servidores MCP falsos (`tests/hermes`). La terminal y los archivos marcan la sesión; cerraduras, alarma, portones, gas y agua se confirman cada vez; enchufes y botones piden confirmación salvo los que liste el dueño (ADR-0008, ADR-0009)
+- [x] La terminal y los archivos del agente corren en `hestia-sandbox`, fuera del gateway: probado en CI que no alcanzan la clave del panel ni el volumen del gateway (ADR-0010)
 - [ ] Voice mode de Hermes en el PC ("Hey Hermes" mientras se entrena "Hey Hestia")
 
 ## Fase 2: Casa (semanas 2–3)
@@ -35,7 +36,7 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 - [ ] GitHub MCP (solo lectura + issues) y n8n MCP
 - [ ] Skills: `gestion-correo`, `universidad`, `finanzas-personales`, `estado-negocios`
 - [ ] Cron: briefing diario 7:00, resumen semanal y auditoría de memoria
-- [ ] Separación de privilegios: instancia lectora y actuadora (ADR-0004). Hecho: plugin `hestia_lectora` (ADR-0006). Falta: el contenedor de la lectora
+- [ ] Separación de privilegios: instancia lectora y actuadora (ADR-0004). Hecho: plugin `hestia_lectora` (ADR-0006) y el sandbox de la terminal (ADR-0010). Falta: el contenedor de la lectora
 - [ ] Jev como clasificador de riesgo y complejidad (si hay acceso a la API)
 
 ## Fase 4: Voz premium y autonomía (semanas 5–8)
