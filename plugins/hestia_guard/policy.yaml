@@ -114,6 +114,11 @@ delegacion:
   comandos: ["claude-hestia", "claude", "codex", "opencode"]
   subagentes: ["delegate_task"]
 
+# Argumentos que se bloquean siempre. text_to_speech corre en el gateway, no en el sandbox: con
+# output_path escribiría donde el agente diga dentro del volumen de Hermes (ADR-0010).
+argumentos_bloqueados:
+  text_to_speech: [output_path]
+
 # Herramientas que actúan sobre el mundo físico (Home Assistant).
 herramientas_fisicas:
   - "ha_call_service"

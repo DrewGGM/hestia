@@ -2,7 +2,7 @@
 # Hestia · Stack completo
 #
 # Profiles (combínalos según dónde corra):
-#   (sin profile) → cerebro: Hermes (agente Hestia) + LiteLLM (router de modelos)
+#   (sin profile) → cerebro: Hermes (gateway + sandbox de la terminal) + LiteLLM (router de modelos)
 #   local         → Ollama (modelo local)        · GPU NVIDIA: añade -f compose.gpu.yaml
 #   voice         → Wyoming: STT, TTS y wake word para Home Assistant
 #   home          → Home Assistant en contenedor (o usa el que ya tengas)
@@ -39,8 +39,12 @@ services:
   hestia-init:
     <<: *hermes
     restart: "no"
+    volumes:
+      - hermes-data:/opt/data
+      - ./:/opt/hestia-src:ro
+      - sandbox-ssh:/opt/sandbox-ssh
     # Sin el arranque s6 de la imagen: ese arranque levanta un gateway, y aquí solo se instala.
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ["/bin/sh", "/opt/hestia-src/docker/hestia-init.sh"]
     init: true
     user: hermes
     environment:
@@ -48,31 +52,38 @@ services:
       # Hestia contesta en /p/hestia/v1 con esta clave, que va en el .env de su perfil.
       API_SERVER_KEY: ${HESTIA_API_KEY:?Define HESTIA_API_KEY en .env}
       GOOGLE_WORKSPACE_MCP_URL: ${GOOGLE_WORKSPACE_MCP_URL:-http://google-workspace-mcp:8000/mcp}
-    command:
-      - |
-        set -e
-        hermes profile install /opt/hestia-src --force --yes
-        # Del .env del repo pasan al perfil hestia solo las claves que el agente usa. Las del panel,
-        # el túnel o Google OAuth se quedan fuera: el agente puede leer los archivos de su perfil.
-        perfil=/opt/data/profiles/hestia
-        [ -f /opt/hestia-src/.env ] || { echo "[hestia-init] falta .env (cp .env.example .env)"; exit 1; }
-        umask 077
-        {
-          grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|HESTIA_GUARD_[A-Z_]+|ELEVENLABS_API_KEY|GITHUB_PAT|N8N_MCP_[A-Z_]+|HESTIA_LECTORA_[A-Z_]+|TZ)=' /opt/hestia-src/.env || true
-          printf '%s\n' "LITELLM_BASE_URL=http://litellm:4000/v1" \
-            "GOOGLE_WORKSPACE_MCP_URL=$$GOOGLE_WORKSPACE_MCP_URL" \
-            "API_SERVER_KEY=$$API_SERVER_KEY"
-        } > "$$perfil/.env.nuevo"
-        mv "$$perfil/.env.nuevo" "$$perfil/.env"
-        if [ ! -d "$$perfil/plugins/homeassistant" ]; then
-          hermes -p hestia plugins install homeassistant --enable --yes-deps \
-            || echo "[hestia-init] AVISO: no pude instalar el plugin homeassistant (¿sin red?)"
-        fi
-        # La Webapp es del gateway, y el gateway es del perfil default.
-        hermes config set webapp.enabled true
-        hermes config set webapp.host 0.0.0.0
-        hermes config set webapp.port 9120
-        echo "[hestia-init] perfil hestia listo"
+
+  # Terminal y archivos del agente (ADR-0010): un contenedor aparte, sin los secretos ni el volumen del
+  # gateway. El gateway entra por SSH con la llave que genera hestia-init; sshd corre sin root.
+  hestia-sandbox:
+    <<: *hermes
+    restart: unless-stopped
+    user: hermes
+    hostname: hestia-sandbox
+    entrypoint: ["/usr/sbin/sshd", "-D", "-e", "-f", "/etc/ssh/hestia_sshd_config"]
+    environment:
+      TZ: ${TZ:-America/Bogota}
+    volumes:
+      - sandbox-data:/opt/data            # HOME del agente: el token de Claude Code y su caché
+      - sandbox-ssh:/opt/sandbox-ssh:ro
+      # Tus proyectos de código, para delegar en Claude Code (skill delegar-claude-code).
+      # Aquí un bind mount está bien: solo es código, no la base de datos de Hermes.
+      - ${HESTIA_WORKSPACE:-./workspace}:/workspace
+    networks: [sandbox]
+    depends_on:
+      hestia-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/2222 && head -c 7 <&3 | grep -q SSH-2.0"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
 
   # Gateway de Hermes: atiende el perfil hestia (Telegram, cron, eventos de HA), la API compatible
   # con OpenAI (Hestia en /p/hestia/v1) y la Webapp.
@@ -89,12 +100,10 @@ services:
       HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${HESTIA_PANEL_CLAVE:?Define HESTIA_PANEL_CLAVE en .env}
       HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${HESTIA_PANEL_SECRETO:?Define HESTIA_PANEL_SECRETO en .env}
       GATEWAY_ALLOW_ALL_USERS: "false"
-    # Sin el repo montado: el gateway no necesita el .env, y el agente podría leerlo.
+    # Sin el repo ni /workspace: el gateway no los necesita, y los comandos del agente corren en el sandbox.
     volumes:
       - hermes-data:/opt/data
-      # Tus proyectos de código, para delegar en Claude Code (skill delegar-claude-code).
-      # Aquí un bind mount está bien: solo es código, no la base de datos de Hermes.
-      - ${HESTIA_WORKSPACE:-./workspace}:/workspace
+    networks: [default, sandbox]
     ports:
       - "127.0.0.1:8642:8642"           # API OpenAI-compatible (Home Assistant → Hestia)
       - "127.0.0.1:9120:9120"           # Webapp (pide usuario y contraseña)
@@ -103,6 +112,8 @@ services:
         condition: service_completed_successfully
       litellm:
         condition: service_started
+      hestia-sandbox:
+        condition: service_healthy
     deploy:
       resources:
         limits:
@@ -222,8 +233,16 @@ services:
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
 
+networks:
+  default:
+  # Solo el gateway y el sandbox: la terminal del agente no resuelve LiteLLM ni los demás servicios.
+  # Sí sale a Internet y al host (ADR-0010).
+  sandbox:
+
 volumes:
   hermes-data:
+  sandbox-data:
+  sandbox-ssh:
   ollama:
   whisper:
   piper:

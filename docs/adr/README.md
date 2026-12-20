@@ -11,3 +11,4 @@
 | [0007](0007-hermes-1-0.md) | Hermes 1.0 y un solo gateway para todos los perfiles |
 | [0008](0008-marca-y-acciones-sensibles.md) | La terminal y los archivos marcan la sesión; la seguridad de la casa se confirma siempre |
 | [0009](0009-switch-y-button.md) | Enchufes y botones piden confirmación, salvo los que el dueño lista |
+| [0010](0010-gateway-separado-del-agente.md) | La terminal del agente corre en un sandbox aparte del gateway |

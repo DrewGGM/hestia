@@ -47,6 +47,11 @@ memory:
   user_profile_enabled: true
 
 # ── Seguridad ──
+agent:
+  # browser_exec ejecuta Python del agente dentro del gateway, fuera del sandbox de la terminal
+  # (ADR-0010). Para leer la web quedan web_search y web_extract.
+  disabled_toolsets: [browser]
+
 auth:
   # Hermes, por defecto, toma prestado el login de Claude Code (~/.claude) y de Codex si los encuentra.
   # Eso usaría tu suscripción de Claude en una app de terceros, lo que va contra los términos de

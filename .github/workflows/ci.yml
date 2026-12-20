@@ -25,7 +25,7 @@ jobs:
           docker compose -f docker-compose.yml -f compose.gpu.yaml \
             --profile local --profile voice --profile home --profile workspace --profile remote config -q
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh
+        run: shellcheck -S warning scripts/*.sh docker/*.sh
 
   image:
     # Construye la imagen hestia-agent (Hermes + Claude Code) y prueba los plugins dentro de Hermes
@@ -48,3 +48,6 @@ jobs:
             COLUMNS=200 hermes -p hestia plugins list > /tmp/plugins.txt
             grep -E "hestia_guard +[^ ]+ enabled" /tmp/plugins.txt
             grep -E "hestia_lectora +[^ ]+ not enabled" /tmp/plugins.txt'
+      - name: la terminal del agente corre en el sandbox
+        # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos.
+        run: python3 tests/hermes/probar_sandbox.py

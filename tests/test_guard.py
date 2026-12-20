@@ -445,6 +445,11 @@ def test_intencion_de_lista_es_libre(g):
     assert g.decidir("mcp__homeassistant__HassListAddItem", {"item": "leche", "name": "Compras"}, "s1") is None
 
 
+def test_voz_no_escribe_en_el_disco_del_gateway(g):
+    assert g.decidir("text_to_speech", {"text": "hola", "output_path": "/opt/data/plugins/x"}, "s1")["action"] == "block"
+    assert g.decidir("text_to_speech", {"text": "hola"}, "s1") is None
+
+
 def test_script_propio_de_assist_recuerda_el_permiso(g):
     d = g.decidir("mcp__homeassistant__script_regar_jardin", {}, "s1")
     assert d["rule_key"] == "hestia_guard:script.regar_jardin:e:script.regar_jardin"

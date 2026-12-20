@@ -29,6 +29,6 @@
 - ✅ Cumple los términos de Anthropic: la suscripción la usa su propio binario, el usuario lo invoca para su propio trabajo y no hay reventa ni intermediación.
 - ✅ El chat del día a día cuesta centavos con Haiku. El trabajo pesado de código va al plan que el usuario ya paga.
 - ✅ Una sola key (OpenRouter) para empezar. Cambiar a Anthropic directo es editar un archivo.
-- ⚠️ Claude Code corre en el mismo contenedor que Hermes: puede leer lo que el usuario `hermes` puede leer. Las mitigaciones son la confirmación humana, el bloqueo por contaminación y el entorno limpio. La separación real (otro contenedor solo con `/workspace`) llega con la separación de privilegios del [ADR-0004](0004-seguridad-acciones-fisicas.md).
+- ⚠️ Claude Code corre en el sandbox de la terminal ([ADR-0010](0010-gateway-separado-del-agente.md)): ve `/workspace` y su token, pero no el volumen ni los secretos del gateway. Las mitigaciones que quedan son la confirmación humana, el bloqueo por contaminación y el entorno limpio.
 - ⚠️ Los límites de Pro/Max suponen uso individual normal: la skill prohíbe delegar desde cron y reintentar en bucle.
 - ⚠️ OpenRouter cobra una pequeña comisión al recargar créditos, y algunos modelos `:free` registran los prompts. Hestia no usa modelos `:free`.

@@ -1,0 +1,20 @@
+# sshd del sandbox de Hestia (ADR-0010). Corre como el usuario hermes, sin root, y solo acepta la
+# llave del gateway que genera hestia-init. Por aquí pasan la terminal y los archivos del agente.
+Port 2222
+HostKey /opt/sandbox-ssh/host_ed25519
+AuthorizedKeysFile /opt/sandbox-ssh/authorized_keys
+PidFile none
+UsePAM no
+AllowUsers hermes
+PermitRootLogin no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitUserEnvironment no
+AllowTcpForwarding no
+AllowStreamLocalForwarding no
+AllowAgentForwarding no
+X11Forwarding no
+PermitTunnel no
+# El Python de la imagen está en el venv de Hermes: execute_code lo necesita en el sandbox.
+SetEnv PATH=/opt/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin
+Subsystem sftp internal-sftp

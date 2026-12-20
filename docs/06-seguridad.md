@@ -11,7 +11,7 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 | **Panel expuesto a Internet** | Más de 40k instancias de OpenClaw expuestas porque el panel escuchaba en `0.0.0.0` | Ningún puerto se publica fuera de `127.0.0.1`. El acceso remoto pasa por Tailscale o Cloudflare Tunnel + Access |
 | **Skills maliciosas** | Skill con backdoor en el primer puesto de ClawHub; campaña ClawHavoc con más de 1.184 skills | Solo skills de este repo o revisadas a mano. `skills.write_approval: true` |
 | **Secretos en texto plano** | Infostealers que robaron `openclaw.json` | `.env` fuera de git con permisos `600`. Opción SOPS+age (ver abajo). Tokens de alcance mínimo |
-| **Ejecución de comandos** | Agente que corre `rm -rf` o roba claves SSH | En Docker, la terminal del agente corre **dentro del contenedor** `hestia` (sin acceso al host, salvo `/workspace`). En instalación nativa, usa `terminal.backend: docker`. Comandos peligrosos con aprobación manual |
+| **Ejecución de comandos** | Agente que corre `rm -rf`, roba claves SSH o lee la clave del panel donde se aprueban las acciones | En Docker, la terminal y los archivos del agente corren en el contenedor **`hestia-sandbox`**, por SSH: sin los secretos ni el volumen del gateway, sin acceso al host salvo `/workspace` y sin ruta a LiteLLM ([ADR-0010](adr/0010-gateway-separado-del-agente.md)). En instalación nativa, usa `terminal.backend: docker`. Comandos peligrosos con aprobación manual |
 | **Abuso de la suscripción o del agente de código** | Un correo con instrucciones que terminan en un encargo a Claude Code, o Hermes usando el login de Claude Code como modelo | `auth.adopt_external_logins: false`. Delegar en Claude Code siempre pide aprobación y se **bloquea** en sesiones contaminadas. `claude-hestia` corre con entorno limpio y sin credenciales de push ([ADR-0005](adr/0005-modelos-y-suscripcion.md)) |
 | **Cualquiera cerca del micrófono** | ha-mcp con token admin expuesto a un satélite | Usuario no admin en HA. Cerraduras y alarma sin exponer. Acciones sensibles solo con scripts que confirman |
 | **Dependencias comprometidas** | LiteLLM 1.82.7/1.82.8 con malware en PyPI | Imágenes oficiales con **versión fijada**. Renovate/Dependabot para revisar cada actualización |
@@ -27,7 +27,7 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 
 ### Hermes
 - `skills.write_approval: true`: las skills que el agente escribe quedan pendientes de `/skills approve`.
-- Aprobaciones en modo `manual` con timeout: si nadie responde, la acción se deniega. En instalación nativa, pon la terminal en `terminal.backend: docker`. En Docker ya está aislada en el contenedor.
+- Aprobaciones en modo `manual` con timeout: si nadie responde, la acción se deniega. En instalación nativa, pon la terminal en `terminal.backend: docker`. En Docker ya está aislada en `hestia-sandbox`.
 - `auth.adopt_external_logins: false`: Hermes nunca usa tu login de Claude Code ni de Codex como modelo.
 - Allowlist de usuarios en Telegram y WhatsApp: solo tu ID.
 - `mcp_servers.*.tools.include` en **lista blanca**.
@@ -57,7 +57,7 @@ Ver [`plugins/hestia_guard/`](../plugins/hestia_guard/). Hace cuatro cosas:
 
 ## Lista de verificación antes de exponer Hestia fuera de casa
 
-- [ ] `scripts/doctor.sh` sin errores.
+- [ ] `scripts/doctor.sh` sin errores (incluye que la terminal del agente esté en el sandbox).
 - [ ] Ningún puerto en `0.0.0.0` (`docker compose ps` y `ss -tlnp`).
 - [ ] Usuario de HA no admin y sin cerraduras ni alarma expuestas.
 - [ ] Allowlist de Telegram configurada.

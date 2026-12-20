@@ -1,0 +1,22 @@
+# Override para probar la pila sin claves reales (tests/hermes/probar_sandbox.py, que define
+# HESTIA_PRUEBA_ENV y HESTIA_CANARIO): un modelo falso ocupa el lugar de LiteLLM en el puerto 4000 y
+# la pila usa un .env temporal con claves aleatorias, nunca el tuyo.
+services:
+  hestia-init:
+    environment:
+      HESTIA_ENV: /opt/hestia-prueba.env
+    volumes:
+      - ${HESTIA_PRUEBA_ENV:?lo define probar_sandbox.py}:/opt/hestia-prueba.env:ro
+
+  hestia:
+    environment:
+      # Valor neutro que Hermes no oculta en la salida: si la terminal lo ve, ve el entorno del gateway.
+      HESTIA_CANARIO: ${HESTIA_CANARIO:?lo define probar_sandbox.py}
+
+  litellm:
+    image: hestia-agent:${HERMES_VERSION:-v1.0.7}
+    entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/prueba/modelo_falso.py", "4000"]
+    command: !reset []
+    env_file: !reset []
+    volumes: !override
+      - ./tests/hermes:/opt/prueba:ro

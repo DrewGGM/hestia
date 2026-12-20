@@ -39,6 +39,7 @@ class Policy:
     delegacion_herramientas: list[str] = field(default_factory=lambda: list(DELEGACION_HERRAMIENTAS))
     delegacion_comandos: list[str] = field(default_factory=lambda: list(DELEGACION_COMANDOS))
     delegacion_subagentes: list[str] = field(default_factory=lambda: list(DELEGACION_SUBAGENTES))
+    argumentos_bloqueados: dict[str, list[str]] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Policy":
@@ -57,6 +58,7 @@ class Policy:
             delegacion_herramientas=list((data.get("delegacion") or {}).get("herramientas") or DELEGACION_HERRAMIENTAS),
             delegacion_comandos=list((data.get("delegacion") or {}).get("comandos") or DELEGACION_COMANDOS),
             delegacion_subagentes=list((data.get("delegacion") or {}).get("subagentes") or DELEGACION_SUBAGENTES),
+            argumentos_bloqueados={k: list(v or []) for k, v in (data.get("argumentos_bloqueados") or {}).items()},
         )
 
     @classmethod
@@ -359,6 +361,12 @@ class Guard:
     def decidir(self, tool_name: str, args: dict[str, Any], session_id: Optional[str] = None,
                 turn_id: Optional[str] = None) -> Optional[dict[str, str]]:
         """Directiva para pre_tool_call: None (permitir), block o approve."""
+        bloqueados = [a for a in self.policy.argumentos_bloqueados.get(tool_name, []) if (args or {}).get(a)]
+        if bloqueados:
+            self.auditar("bloqueado", tool_name, ", ".join(bloqueados), session_id, PROHIBIDO, self.contaminada(session_id))
+            return {"action": "block",
+                    "message": (f"hestia_guard bloqueó {tool_name} con {', '.join(bloqueados)}: esa herramienta corre "
+                                "en el gateway y escribiría en su disco. Llámala sin ese argumento.")}
         agente = self.delegacion(tool_name, args)
         if agente:
             return self._decidir_delegacion(tool_name, agente, args, session_id, turn_id)

@@ -44,7 +44,8 @@ Qué pasa al arrancar:
 0. La primera vez, Compose construye la imagen `hestia-agent`: la oficial de Hermes más el CLI de Claude Code ([`docker/Dockerfile`](../docker/Dockerfile)).
 1. `hestia-init` instala la distribución (este repo) como perfil `hestia` dentro del volumen de Hermes e instala el plugin `homeassistant`.
 2. `litellm` levanta el router de modelos en `:4000`.
-3. `hestia` arranca el gateway de Hermes, que atiende el perfil `hestia`: Telegram, cron, eventos de HA, la API en `:8642/p/hestia/v1` y la Webapp en `:9120` (usuario y contraseña de `HESTIA_PANEL_*`).
+3. `hestia-sandbox` levanta el contenedor donde corren la terminal y los archivos del agente, con `/workspace`. El gateway entra por SSH con una llave que genera `hestia-init` ([ADR-0010](adr/0010-gateway-separado-del-agente.md)).
+4. `hestia` arranca el gateway de Hermes, que atiende el perfil `hestia`: Telegram, cron, eventos de HA, la API en `:8642/p/hestia/v1` y la Webapp en `:9120` (usuario y contraseña de `HESTIA_PANEL_*`).
 
 `hestia-init` copia al perfil `hestia` las claves de tu `.env` que usa el agente: edita siempre el `.env` del repo y luego `docker compose up -d --force-recreate hestia-init hestia` (ADR-0007).
 

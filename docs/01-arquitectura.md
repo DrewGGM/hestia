@@ -106,6 +106,7 @@ flowchart TB
 ```
 [PC/mini-PC: docker compose --profile local --profile voice]
   ├─ hermes (gateway) ─ litellm ─ ollama (GPU)
+  │    └─ SSH ─ hestia-sandbox (terminal, archivos, Claude Code, /workspace)
   ├─ wyoming whisper/piper/openwakeword
   └─ home assistant (o uno existente en la red)
 Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)
@@ -115,6 +116,7 @@ Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)
 ```
 [VPS: docker compose --profile remote]           [Casa]
   ├─ hermes ─ litellm ─ (Claude/OpenRouter)  ⇄  Tailscale  ⇄  Home Assistant + Wyoming
+  ├─ hestia-sandbox (terminal del agente)
   └─ tailscale sidecar (tag:hestia → tag:ha:8123)         └─ Ollama opcional en el PC
 ```
 El VPS **nunca** abre puertos. Toda la comunicación con la casa pasa por la tailnet, con ACLs que solo permiten `hestia → ha:8123`.
@@ -135,6 +137,7 @@ hestia/
 ├── plugins/hestia_guard/       # plugin de seguridad (confirmaciones + auditoría)
 ├── plugins/hestia_lectora/     # la actuadora pregunta a la lectora (ADR-0006)
 ├── docker-compose.yml          # stack con profiles: local, voice, home, workspace, remote
+├── docker/                     # imagen hestia-agent, hestia-init y el sshd del sandbox (ADR-0010)
 ├── compose.gpu.yaml            # override para GPU NVIDIA
 ├── .env.example                # todas las variables documentadas (sin secretos)
 ├── config/
@@ -142,7 +145,7 @@ hestia/
 │   └── homeassistant/          # scripts con confirmación, guía de exposición
 ├── voice/                      # firmware ESPHome de satélites + wake word "Hey Hestia"
 ├── scripts/doctor.sh           # diagnóstico
-├── tests/                      # pruebas del guardián y validación del repo
+├── tests/                      # pruebas del guardián, validación del repo y pruebas dentro de Hermes
 └── docs/                       # investigación, arquitectura, guías y ADRs
 ```
 

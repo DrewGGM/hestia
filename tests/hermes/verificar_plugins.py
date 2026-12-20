@@ -241,6 +241,9 @@ def main() -> int:
     comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s8").action == "approve",
               "tras leer un archivo, apagar la luz pide aprobación")
 
+    comprobar(directiva("text_to_speech", {"text": "hola", "output_path": "/opt/data/x.ogg"}, "s1").action == "block",
+              "text_to_speech con output_path se bloquea: escribiría en el disco del gateway")
+
     # Delegación: un agente de código siempre pide aprobación y se bloquea en sesión contaminada.
     comprobar(directiva("terminal", {"command": "claude-hestia -p 'x'"}, "s1").action == "approve",
               "delegar en Claude Code pide aprobación")

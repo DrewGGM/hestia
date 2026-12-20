@@ -69,7 +69,7 @@ Para que Hestia use un modelo **solo local**, cambia `hestia-smart` a `ollama_ch
 Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto de mi-web"*, ella le pasa el encargo al **CLI oficial de Claude Code**, que trabaja en el repo con tu plan Pro/Max. Te pide aprobación antes de cada encargo (skill [`delegar-claude-code`](../skills/desarrollo/delegar-claude-code/SKILL.md)).
 
 **Docker**
-1. En `.env`, apunta `HESTIA_WORKSPACE` a la carpeta de tus proyectos (en Windows, con barras normales: `C:/Users/tu-usuario/proyectos`) y reinicia con `docker compose up -d`. Se monta en `/workspace`. Que no contenga la carpeta de Hestia: el agente leería el `.env` (`scripts/doctor.sh` lo revisa).
+1. En `.env`, apunta `HESTIA_WORKSPACE` a la carpeta de tus proyectos (en Windows, con barras normales: `C:/Users/tu-usuario/proyectos`) y reinicia con `docker compose up -d`. Se monta en `/workspace` del sandbox, el contenedor donde corren la terminal del agente y Claude Code. Que no contenga la carpeta de Hestia: el agente leería el `.env` (`scripts/doctor.sh` lo revisa).
 2. En tu PC, en una terminal aparte, corre `claude setup-token`. Inicias sesión en el navegador y te muestra un token `sk-ant-oat01-…` válido por un año.
 3. Corre `./scripts/claude-code-login.sh` y pega el token (no se muestra). El script lo guarda en el volumen con permisos 600 y prueba que funciona.
 
@@ -80,7 +80,7 @@ Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto 
 - Cada encargo pide tu aprobación y muestra el texto exacto que recibirá Claude Code. Si la conversación leyó correos o webs, la delegación se bloquea: revisa y usa `/guard limpiar`, o abre `/new`.
 - Claude Code no recibe credenciales de push: los commits quedan locales y el push lo haces tú.
 - Si Claude Code se queda sin cupo del plan, Hestia te avisa y no reintenta.
-- Para revocar el acceso: borra el token (`docker compose exec -u hermes hestia rm /opt/data/secrets/claude_code_oauth_token`) y revócalo en claude.ai.
+- Para revocar el acceso: borra el token (`docker compose exec -u hermes hestia-sandbox rm /opt/data/secrets/claude_code_oauth_token`) y revócalo en claude.ai.
 
 ## Activar integraciones por fase
 En `config.yaml` → `mcp_servers`, cambia `enabled: false` a `true` cuando tengas las credenciales:
