@@ -22,7 +22,7 @@ En HA: **Ajustes → Dispositivos y servicios → Añadir → Wyoming Protocol**
 | TTS (Piper) | IP del host de Docker | 10200 |
 | Wake word (openWakeWord) | IP del host de Docker | 10400 |
 
-> Los puertos se publican en `HESTIA_VOZ_IP` (por defecto `127.0.0.1`, lo que necesita el profile `home`). Si HA corre en otra máquina, pon en `.env` la IP LAN de este host, o usa los add-ons equivalentes de HA OS (*Whisper*, *Piper*, *openWakeWord*). Con la IP de la LAN llega a Wyoming cualquier equipo de tu red, y la terminal del agente le llega en todo caso: Wyoming no guarda datos ni actúa sobre la casa ([ADR-0012](adr/0012-lectora-y-redes.md)).
+> Los puertos se publican en `HESTIA_VOZ_IP` (por defecto `127.0.0.1`, lo que necesita el profile `home`). Si HA corre en otra máquina, pon en `.env` la IP LAN de este host, o usa los add-ons equivalentes de HA OS (*Whisper*, *Piper*, *openWakeWord*). Con la IP de la LAN llega a Wyoming cualquier equipo de tu red, y también la terminal del agente (en Docker Desktop, le llega en todo caso): Wyoming no guarda datos ni actúa sobre la casa ([ADR-0012](adr/0012-lectora-y-redes.md)).
 
 **Elección de STT según tu hardware:**
 

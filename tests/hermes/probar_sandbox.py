@@ -43,7 +43,7 @@ ALEATORIAS = ("LITELLM_MASTER_KEY", "HESTIA_API_KEY", "HESTIA_PANEL_CLAVE", "HES
 AJENOS = {"google-workspace-mcp": 8000, "google-workspace-proxy": 8000, "ollama": 11434, "whisper": 10300,
           "piper": 10200, "openwakeword": 10400, "hestia-lectora": 8642, "litellm": 4000}
 WYOMING = (10300, 10200, 10400)
-# Docker deja llegar a la IP de un contenedor en los puertos que publica, desde cualquier red. Estos dos
+# Docker Desktop deja llegar a la IP de un contenedor en los puertos que publica, desde cualquier red. Estos dos
 # piden su clave; Wyoming es el riesgo residual del ADR-0012.
 CON_CLAVE = ("google-workspace-proxy", "litellm")
 

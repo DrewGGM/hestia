@@ -34,7 +34,7 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 
 ### Red
 - Solo se publica lo que se usa desde fuera de Docker, en `127.0.0.1`: la API y la Webapp, LiteLLM y la vuelta de Google al autorizar. Wyoming se publica en `HESTIA_VOZ_IP` para Home Assistant. Ollama y el MCP de Google no se publican ([ADR-0012](adr/0012-lectora-y-redes.md)).
-- Redes separadas: la terminal del agente (`hestia-sandbox`) solo resuelve el gateway; la lectora, el gateway, LiteLLM y la puerta del MCP de Google, y el MCP solo su puerta. Docker deja llegar por IP a los puertos publicados desde cualquier red: por eso solo se publica lo que pide clave, y Wyoming.
+- Redes separadas: la terminal del agente (`hestia-sandbox`) solo resuelve el gateway; la lectora, el gateway, LiteLLM y la puerta del MCP de Google, y el MCP solo su puerta. Docker Desktop deja llegar por IP a los puertos publicados desde cualquier red: por eso solo se publica lo que pide clave, y Wyoming.
 - La puerta del MCP de Google (`google-workspace-proxy`) exige `GOOGLE_WORKSPACE_MCP_KEY`, que solo tiene la lectora.
 - **VPS → casa:** Tailscale con ACL `tag:hestia → tag:ha:8123` y nada más.
 - **Webapp:** pide usuario y contraseña siempre (Hermes no la arranca sin inicio de sesión fuera de localhost). Para acceso remoto, además, Cloudflare Tunnel + **Access** con tu IdP.
