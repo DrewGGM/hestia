@@ -11,14 +11,11 @@
 libre:
   - light
   - media_player
-  - scene
   - fan
-  - input_boolean
   - input_select
   - input_number
   - notify
   - todo
-  - remote
   - vacuum
 
 confirmar:
@@ -33,6 +30,9 @@ confirmar:
   - automation        # activar o desactivar automatizaciones
   - camera
   - siren
+  - scene             # una escena puede abrir el garaje; las de uso diario, en HESTIA_GUARD_PERMITIDAS
+  - input_boolean     # un ayudante puede disparar una automatización que abre algo
+  - remote            # un control de RF o IR puede mandar la orden de un portón
   - scene.apply       # fijan el estado de cualquier entidad; con una cerradura adentro, se bloquean
   - scene.create
 
@@ -62,7 +62,8 @@ palabras_acceso: [garaje, garage, porton, gate, reja, cancela]
 
 # Dominios en los que el dueño puede dejar entidades sin confirmar con HESTIA_GUARD_PERMITIDAS
 # (.env, separadas por comas: entity_id o el nombre que usa Assist). Vacía por defecto (ADR-0009).
-dominios_con_permitidas: [switch, button]
+# remote no está: un control permitido mandaría cualquier orden, también la del portón.
+dominios_con_permitidas: [switch, button, scene, input_boolean]
 
 prohibido:
   - lock              # usa script.hestia_abrir_cerradura
@@ -136,15 +137,17 @@ sin_salida:
   - "ha_list_entities"
   - "ha_list_services"
 
-# Tareas programadas: corren más tarde en una sesión nueva, sin las marcas de esta. En una conversación
-# con contenido externo o datos personales piden confirmación en cada turno.
+# Lo que se usa más tarde en una sesión nueva, sin las marcas de esta: las tareas programadas y la memoria
+# (una memoria envenenada llega a todas las conversaciones). En una conversación con contenido externo o
+# datos personales piden confirmación en cada turno.
 # Las de kanban le dan texto a un trabajador que corre después (si hay un despachador de kanban).
-diferidas: ["cronjob_manage", "kanban_create", "kanban_schedule", "kanban_comment", "kanban_unblock",
+diferidas: ["memory", "cronjob_manage", "kanban_create", "kanban_schedule", "kanban_comment", "kanban_unblock",
             "kanban_request_changes", "kanban_attach_url"]
 
 # Delegación a agentes de código (Claude Code con tu suscripción, Codex, OpenCode).
-# Ejecutan código real: SIEMPRE piden confirmación (mostrando el encargo completo)
-# y se BLOQUEAN si la conversación leyó contenido externo. Ver la skill delegar-claude-code.
+# Ejecutan código real: SIEMPRE piden confirmación (mostrando el encargo completo; uno que no cabe se
+# bloquea) y se BLOQUEAN si la conversación leyó contenido externo. Reconoce las invocaciones directas, no
+# un comando ofuscado (ADR-0015). Ver la skill delegar-claude-code.
 # Lo que devuelve un agente de código contamina la conversación.
 delegacion:
   herramientas: ["terminal"]

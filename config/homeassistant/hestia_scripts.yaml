@@ -27,6 +27,13 @@ hestia_abrir_cerradura:
         entity:
           domain: lock
   sequence:
+    # Una sola cerradura que exista: "all" o una lista abrirían todas con un aviso que no dice cuáles.
+    - if:
+        - condition: template
+          value_template: "{{ not (cerradura is string and cerradura is match('lock[.][a-z0-9_]+$') and states(cerradura) not in ['unknown', 'unavailable']) }}"
+      then:
+        - stop: "cerradura debe ser el entity_id de una sola cerradura que exista"
+          error: true
     - variables:
         accion_si: "{{ 'HESTIA_SI_' ~ context.id }}"
         accion_no: "{{ 'HESTIA_NO_' ~ context.id }}"

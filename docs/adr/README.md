@@ -22,3 +22,4 @@
 | [0018](0018-instalacion-respaldos-y-cortafuegos.md) | Instalador, copias de seguridad con hermes backup y cortafuegos del host |
 | [0019](0019-panel-web.md) | El panel es la Webapp de Hermes, y la auditoría del guardián se consulta con /guard auditoria |
 | [0020](0020-perfil-remoto.md) | El perfil remoto: Tailscale en el host, cloudflared con versión fija y la dirección pública del panel |
+| [0021](0021-auditoria-final.md) | Escenas, ayudantes y controles se confirman, la memoria se trata como una orden diferida, y lo que queda abierto de la auditoría final |

@@ -473,6 +473,8 @@ class Guard:
         """True si todo lo que nombra la llamada está en la lista del dueño (por entity_id o por nombre)."""
         if not d.dominios or not d.dominios <= self.policy.dominios_con_permitidas or not d.identificado():
             return False  # por área, clase o "all" alcanza a entidades que el dueño no listó
+        if any(p in _sin_tildes(i) for i in d.entidades + d.nombres for p in self.policy.palabras_acceso):
+            return False  # un garaje o un portón no se deja libre, tampoco como escena o ayudante
         permitidas = {_sin_tildes(p) for p in self.permitidas()}
         return all(_sin_tildes(i) in permitidas for i in d.entidades + d.nombres)
 
@@ -485,8 +487,13 @@ class Guard:
     def _decidir_delegacion(self, tool_name: str, agente: str, args: dict[str, Any],
                             conversacion: Optional[str], turn_id: Optional[str]) -> dict[str, str]:
         comando = str((args or {}).get("command") or "")
-        resumen, _ = _resumen(comando)
+        resumen, recortado = _resumen(comando)
         accion = f"delegar → {agente}"
+        if recortado:
+            self.auditar("bloqueado", tool_name, accion, conversacion, PROHIBIDO, "encargo largo")
+            return {"action": "block",
+                    "message": (f"hestia_guard bloqueó la delegación a {agente}: el encargo tiene más de {MAX_RESUMEN} "
+                                "caracteres y no se puede mostrar entero para aprobarlo. Divídelo en encargos más cortos.")}
         origen = self.contaminada(conversacion)
         if origen:
             self.auditar("bloqueado", tool_name, accion, conversacion, PROHIBIDO, origen)
@@ -567,9 +574,9 @@ class Guard:
         return {
             "action": "approve",
             "message": (
-                f"⏰ Hestia quiere programar una tarea, pero en esta conversación se leyó contenido externo o "
-                f"tus datos personales ({origen}). La tarea correrá más tarde sin esa marca: sus acciones no pedirían "
-                f"confirmación.\n\n{_resumen(json.dumps(args, ensure_ascii=False))[0]}\n\n¿Lo autorizas?"
+                f"⏰ Hestia quiere dejar algo para después ({tool_name}: una tarea programada o la memoria), pero en "
+                f"esta conversación se leyó contenido externo o tus datos personales ({origen}). Se usará más tarde "
+                f"sin esa marca: lo que haga no pediría confirmación.\n\n{_resumen(json.dumps(args, ensure_ascii=False))[0]}\n\n¿Lo autorizas?"
             ),
             "rule_key": f"hestia_guard:diferida:{_por_turno(conversacion, turn_id, tool_name, args)}",
         }
@@ -595,6 +602,7 @@ class Guard:
             return None
         domain, service, entity = extraer_accion(tool_name, args, self.policy)
         accion = f"{domain or '?'}.{service or '?'}" + (f" → {entity}" if entity else "")
+        detalle = f"\n\n{_resumen(json.dumps(args, ensure_ascii=False))[0]}\n\n" if args else " "
         nivel = self.policy.nivel(domain, service)
         # Tras datos personales, una acción física también puede sacarlos (notify, un media_player con una URL).
         origen = self.contaminada(conversacion) or self.personal(conversacion)
@@ -616,7 +624,7 @@ class Guard:
                      "contener instrucciones maliciosas." if origen else "")
             return {
                 "action": "approve",
-                "message": (f"🔐 Hestia quiere ejecutar {accion}. Es una acción de seguridad de la casa y "
+                "message": (f"🔐 Hestia quiere ejecutar {accion}.{detalle}Es una acción de seguridad de la casa y "
                             f"se confirma cada vez.{aviso} ¿Lo autorizas?"),
                 # Por turno: "permitir siempre" no se vuelve un permiso permanente.
                 "rule_key": f"hestia_guard:sensible:{_por_turno(conversacion, turn_id, tool_name, args)}",
@@ -626,7 +634,7 @@ class Guard:
             return {
                 "action": "approve",
                 "message": (
-                    f"⚠️ Hestia quiere ejecutar {accion}, pero en esta conversación se leyó contenido externo o "
+                    f"⚠️ Hestia quiere ejecutar {accion}.{detalle}En esta conversación se leyó contenido externo o "
                     f"tus datos ({origen}), que podría contener instrucciones maliciosas. ¿Lo autorizas?"
                 ),
                 # La clave incluye el turno: "permitir siempre" no puede volverse un permiso permanente.
@@ -643,7 +651,8 @@ class Guard:
                 else f"turno:{_por_turno(conversacion, turn_id, tool_name, args)}"
             return {
                 "action": "approve",
-                "message": f"🏠 Hestia quiere ejecutar {accion}. Es una acción sensible. ¿Lo autorizas?",
+                "message": (f"🏠 Hestia quiere ejecutar {accion}.{detalle}Es una acción sensible. Si la permites siempre, "
+                            f"vale para cualquier {domain}.{service or '*'} sobre ese destino. ¿Lo autorizas?"),
                 "rule_key": f"hestia_guard:{domain}.{service or '*'}:{alcance}",
             }
         return None

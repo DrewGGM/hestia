@@ -62,6 +62,11 @@ code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H "Authorization: Bearer ${H
 if [ "$(docker compose exec -T -u hermes hestia hermes -p hestia config get terminal.backend 2>/dev/null | tr -d '[:space:]')" = ssh ]; then
   ok "la terminal del agente corre en hestia-sandbox"
 else fail "la terminal del agente no está en el sandbox (docker compose up -d --force-recreate hestia-init hestia)"; fi
+# En el primer arranque Hermes instala sus plugins por omisión y recarga los del gateway: mientras tanto, una
+# llamada puede correr sin el guardián (ADR-0015).
+if docker compose exec -T hestia sh -c "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"\$f\"; echo; done 2>/dev/null | grep -q '[d]efault_plugins'"; then
+  warn "Hermes todavía está instalando sus plugins por omisión: espera a que termine antes de usar a Hestia"
+fi
 if docker compose exec -T -u hermes hestia hermes -p hestia plugins list 2>/dev/null | grep hestia_guard >/dev/null; then
   ok "plugin hestia_guard cargado"
 else warn "no pude confirmar el plugin hestia_guard (docker compose exec -u hermes hestia hermes -p hestia plugins list)"; fi

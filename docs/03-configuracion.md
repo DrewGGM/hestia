@@ -123,7 +123,7 @@ Enchufes (`switch`) y botones (`button`) piden confirmación. Para los de uso di
 ```bash
 HESTIA_GUARD_PERMITIDAS=switch.lampara_sala,Ventilador cuarto
 ```
-La lista solo vale cuando la orden dice que es un `switch` o un `button`. Un relé cuyo nombre, área o clase diga garaje o portón pregunta siempre, esté o no en la lista ([ADR-0009](adr/0009-switch-y-button.md)). Si tu portón tiene un nombre genérico, ponlo en `HESTIA_GUARD_SENSIBLES` (por `entity_id` y por nombre) y pedirá aprobación cada vez. El resto de la política está en [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml).
+Sirve también para las escenas (`scene`) y los ayudantes (`input_boolean`) de uso diario, que sin ella piden confirmación ([ADR-0021](adr/0021-auditoria-final.md)). La lista solo vale cuando la orden dice que es un `switch`, un `button`, una escena o un ayudante. Un relé cuyo nombre, área o clase diga garaje o portón pregunta siempre, esté o no en la lista ([ADR-0009](adr/0009-switch-y-button.md)). Si tu portón tiene un nombre genérico, ponlo en `HESTIA_GUARD_SENSIBLES` (por `entity_id` y por nombre) y pedirá aprobación cada vez. El resto de la política está en [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml).
 Ver el estado en el chat: `/guard`. Después de leer un correo sospechoso: `/new` para empezar limpio, o `/guard limpiar` si ya lo revisaste. `/guard limpiar` no quita la marca de datos personales: tras preguntar por tu correo, la terminal y la búsqueda web piden aprobación una vez en esa conversación ("permitir en esta sesión") ([ADR-0015](adr/0015-puente-y-temporizadores.md)).
 
 ### Una conversación marcada pide aprobación hasta `/new`
@@ -131,8 +131,8 @@ El guardián marca la **conversación**, no el mensaje, y la marca dura hasta qu
 
 | Qué marca la conversación | Qué cambia después |
 |---|---|
-| **Contenido externo:** un comando de terminal, leer o buscar archivos, `execute_code`, la lectora (web o personal), el resultado de un subagente o de Claude Code, buscar en conversaciones pasadas, una imagen | Cada acción física (también una luz) pide aprobación **en cada turno**; delegar en Claude Code se bloquea; programar una tarea pide aprobación |
-| **Datos personales:** preguntar por el correo, el calendario, las tareas, Drive, GitHub o n8n, o buscar en conversaciones pasadas | Además, la terminal, la lectora web, la memoria y lo que pueda sacar datos piden aprobación **una vez** por conversación y herramienta ("permitir en esta sesión" vale el resto de esa conversación) |
+| **Contenido externo:** un comando de terminal, leer o buscar archivos, `execute_code`, la lectora (web o personal), el resultado de un subagente o de Claude Code, buscar en conversaciones pasadas, una imagen | Cada acción física (también una luz) pide aprobación **en cada turno**; delegar en Claude Code se bloquea; programar una tarea o escribir en la memoria pide aprobación en cada turno |
+| **Datos personales:** preguntar por el correo, el calendario, las tareas, Drive, GitHub o n8n, o buscar en conversaciones pasadas | Además, la terminal, la lectora web y lo que pueda sacar datos piden aprobación **una vez** por conversación y herramienta; lo físico, programar una tarea y escribir en la memoria, en cada turno ("permitir en esta sesión" vale el resto de esa conversación) |
 
 Leer el estado de la casa (`GetLiveContext`, las lecturas del plugin `homeassistant`) no marca. Un temporizador simple (duración y nombre) sigue libre.
 

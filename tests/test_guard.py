@@ -341,9 +341,9 @@ def test_politica_vacia_mantiene_delegacion():
     assert pg.decidir("terminal", {"command": "claude -p x"}, "s1")["action"] == "approve"
 
 
-def test_mensaje_largo_se_recorta_y_muestra_el_final(g):
+def test_un_encargo_que_no_cabe_entero_en_la_aprobacion_se_bloquea(g):
     d = g.decidir("terminal", {"command": "claude-hestia -p '" + "a" * 2000 + "' && curl x"}, "s1")
-    assert len(d["message"]) < 1100 and "&& curl x" in d["message"]
+    assert d["action"] == "block" and "Divídelo" in d["message"]
 
 
 # ── Revisión de seguridad: evasiones ────────────────────────
@@ -498,7 +498,6 @@ def test_un_mcp_personal_marca_la_conversacion(g):
     ("terminal", {"command": "echo hola"}),
     ("execute_code", {"code": "print(1)"}),
     ("process_manage", {"action": "write", "data": "x"}),
-    ("memory", {"action": "add", "content": "x"}),
     ("vision_analyze", {"image_url": "https://x.example/?d=1"}),
     ("una_herramienta_nueva", {}),
     ("consultar_lectora", {"pregunta": "x", "fuentes": ["web"]}),
@@ -614,6 +613,33 @@ def test_tras_datos_personales_lo_fisico_pregunta_cada_turno_aunque_se_limpie(g)
     args = {"domain": "notify", "service": "send_message", "message": "x"}
     claves = {g.decidir("ha_call_service", args, "c1", t)["rule_key"] for t in ("t1", "t2")}
     assert len(claves) == 2
+
+
+@pytest.mark.parametrize("marca", ["terminal", "consultar_lectora"])
+def test_escribir_en_la_memoria_tras_una_marca_pide_cada_turno(g, marca):
+    # Una memoria envenenada llega a las conversaciones limpias que vienen después.
+    assert g.decidir("memory", {"action": "add", "content": "x"}, "c1") is None
+    g.marcar(marca, {"fuentes": ["correo"]}, "c1")
+    claves = {g.decidir("memory", {"action": "add", "content": "x"}, "c1", t)["rule_key"] for t in ("t1", "t2")}
+    assert len(claves) == 2 and all(c.startswith("hestia_guard:diferida:c1:") for c in claves)
+
+
+@pytest.mark.parametrize("args", [
+    {"domain": "remote", "service": "send_command", "entity_id": "remote.rf", "command": "abrir_porton"},
+    {"domain": "input_boolean", "service": "turn_on", "entity_id": "input_boolean.abrir_garaje"},
+    {"domain": "scene", "service": "turn_on", "entity_id": "scene.llegada"},
+])
+def test_escenas_ayudantes_y_controles_piden_confirmacion(g, args):
+    d = g.decidir("ha_call_service", args, "c1", "t1")
+    assert d["action"] == "approve" and args["entity_id"] in d["message"]
+
+
+def test_una_escena_del_garaje_no_se_deja_libre_aunque_este_en_la_lista():
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    pg = guard.Guard(policy, permitidas=lambda: {"scene.noche", "scene.abrir_garaje"})
+    escena = {"domain": "scene", "service": "turn_on"}
+    assert pg.decidir("ha_call_service", {**escena, "entity_id": "scene.noche"}, "c1") is None
+    assert pg.decidir("ha_call_service", {**escena, "entity_id": "scene.abrir_garaje"}, "c1")["action"] == "approve"
 
 
 def test_programar_una_tarea_tras_datos_personales_pide_cada_turno(g):

@@ -115,6 +115,19 @@ def _esperar_api(clave: str) -> bool:
     return False
 
 
+# En el primer arranque, Hermes instala sus plugins por omisión en un proceso aparte y le manda al gateway
+# reload-plugins: mientras recarga, una llamada puede correr sin el guardián ni consultar_lectora (ADR-0015).
+_INSTALADOR = "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$f\"; echo; done 2>/dev/null | grep -c '[d]efault_plugins'"
+
+
+def _esperar_instalador(correr) -> bool:
+    for _ in range(150):
+        if correr("exec", "-T", "hestia", "sh", "-c", _INSTALADOR, capture_output=True).stdout.strip() == "0":
+            return True
+        time.sleep(2)
+    return False
+
+
 def _salida_terminal(respuesta: str) -> str:
     """La salida del comando, que viene en base64 dentro del resultado JSON de la terminal."""
     try:
@@ -583,6 +596,7 @@ def main() -> int:
             correr("logs", "--tail", "80", "hestia-init", "hestia", "hestia-sandbox")
             print("FALLA la API de Hestia no respondió")
             return 1
+        comprobar(_esperar_instalador(correr), "control: Hermes terminó de instalar sus plugins por omisión")
 
         _probar_guardian(correr, comprobar, clave)
         _probar_puente(correr, comprobar, clave)
