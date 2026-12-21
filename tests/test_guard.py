@@ -658,6 +658,16 @@ def test_el_comando_guard_actua_sobre_su_conversacion(tmp_path, monkeypatch):
     assert "no conozco" in plugin._cmd_guard("limpiar", session_id="otra")
 
 
+def test_guard_auditoria_lista_las_ultimas_acciones(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / "plugins"))
+    plugin = importlib.import_module("hestia_guard")
+    policy = plugin.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    monkeypatch.setattr(plugin, "_guard", plugin.Guard(policy, audit_path=tmp_path / "audit.jsonl"))
+    assert "vacía" in plugin._cmd_guard("auditoria")
+    plugin._guard.decidir("ha_call_service", {"domain": "lock", "service": "unlock", "entity_id": "lock.puerta"}, "c1")
+    assert "bloqueado: lock.unlock" in plugin._cmd_guard("auditoria", session_id="x")
+
+
 def test_una_sesion_que_cambia_de_conversacion_lleva_sus_marcas(g):
     # El subagente trabaja en su sesión con la conversación de quien lo lanzó; si la API sigue luego en esa
     # sesión con otra conversación, las marcas van con ella.

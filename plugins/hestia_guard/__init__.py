@@ -9,7 +9,8 @@ Hooks:
 Las marcas van por conversación (ADR-0015): duran toda la conversación, también tras comprimir el
 contexto, y las comparten los subagentes. /new empieza otra.
 Comando:
-  /guard [estado|limpiar] → muestra las marcas de la conversación actual o quita la de contenido externo
+  /guard [estado|limpiar|auditoria] → muestra las marcas de la conversación actual, quita la de contenido
+                                      externo o lista las últimas entradas de la auditoría
 """
 from __future__ import annotations
 
@@ -92,13 +93,15 @@ def _on_post_tool_call(tool_name: str = "", args: Any = None, session_id: Option
 def _cmd_guard(raw_args: str = "", session_id: Optional[str] = None, **_: Any) -> str:
     if _guard is None:
         return "hestia_guard no está inicializado."
+    arg = (raw_args or "").strip().lower()
+    if arg in {"auditoria", "auditoría", "audit"}:
+        return _auditoria()
     if not session_id:
         return "🛡️ No sé de qué conversación es este comando."
     conversacion = _guard.conversacion_de(session_id)
     if conversacion is None:
         return ("🛡️ Todavía no conozco esta conversación (aún no usó ninguna herramienta, o se comprimió hace "
                 "poco). Las marcas que tenga siguen; vuelve a probar después de su próxima acción.")
-    arg = (raw_args or "").strip().lower()
     personal = _guard.personal(conversacion)
     aviso = (f" Siguen en la conversación tus datos personales (`{personal}`): toda acción física pide confirmación, y "
              "la terminal, la web y lo que pueda sacarlos, aprobación una vez. `/new` empieza limpio." if personal else "")
@@ -112,6 +115,15 @@ def _cmd_guard(raw_args: str = "", session_id: Optional[str] = None, **_: Any) -
     if personal:
         return "🛡️ Sin contenido externo." + aviso
     return "🛡️ Conversación limpia. Las acciones físicas siguen la política de policy.yaml."
+
+def _auditoria() -> str:
+    entradas = _guard.ultimas() if _guard else []
+    if not entradas:
+        return "🛡️ La auditoría está vacía."
+    lineas = [f"{e.get('ts', '?')} {e.get('evento', '?')}: {e.get('accion', '?')} ({e.get('tool', '?')})"
+              + (f" · marca: {e['contaminada_por']}" if e.get("contaminada_por") else "") for e in entradas]
+    return "🛡️ Últimas acciones del guardián:\n" + "\n".join(lineas)
+
 
 def register(ctx) -> None:
     global _guard
@@ -127,4 +139,4 @@ def register(ctx) -> None:
 
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)
-    ctx.register_command("guard", _cmd_guard, description="Estado del guardián de Hestia", args_hint="[estado|limpiar]")
+    ctx.register_command("guard", _cmd_guard, description="Estado del guardián de Hestia", args_hint="[estado|limpiar|auditoria]")

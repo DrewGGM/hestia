@@ -113,6 +113,11 @@ hermes -p hestia cron resume hestia-briefing
 ```
 Crea las tuyas en lenguaje natural: *"Hestia, todos los viernes a las 6 pm recuérdame revisar las finanzas"*.
 
+## Panel web
+El panel es la Webapp de Hermes, en `http://127.0.0.1:9120` (desde fuera de casa, por el túnel del profile `remote`). Entra con `HESTIA_PANEL_USUARIO` y `HESTIA_PANEL_CLAVE`; sin sesión no da nada ([ADR-0019](adr/0019-panel-web.md)). Ahí están las conversaciones, la memoria, las skills y el uso y el costo por modelo. Lo que no trae:
+- la auditoría del guardián: escribe `/guard auditoria` en cualquier chat, también el del panel (las últimas 15 entradas de `hestia_audit.jsonl`);
+- las skills que Hestia escribió y esperan tu aprobación: `/skills` en el chat (`skills.write_approval: true`).
+
 ## Política del guardián
 Enchufes (`switch`) y botones (`button`) piden confirmación. Para los de uso diario, lístalos en el `.env` por `entity_id` o por el nombre que usa Assist, y recrea el contenedor:
 ```bash

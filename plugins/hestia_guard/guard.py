@@ -672,6 +672,20 @@ class Guard:
             pass
 
     # ── auditoría ──────────────────────────────────────────────
+    def ultimas(self, cuantas: int = 15) -> list[dict[str, Any]]:
+        """Las últimas entradas de la auditoría, de la más vieja a la más nueva."""
+        try:
+            lineas = self.audit_path.read_text(encoding="utf-8").splitlines() if self.audit_path else []
+        except OSError:
+            return []
+        entradas = []
+        for linea in lineas[-cuantas:]:
+            try:
+                entradas.append(json.loads(linea))
+            except ValueError:
+                continue
+        return entradas
+
     def auditar(self, evento: str, tool_name: str, accion: str, conversacion: Optional[str],
                 nivel: Optional[str] = None, origen: Optional[str] = None, **extra: Any) -> None:
         if not self.audit_path:
