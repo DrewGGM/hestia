@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -257,8 +258,20 @@ def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tupl
 
 
 def _clave(conversacion: Optional[str]) -> str:
-    # Sin identificador, todas las llamadas comparten la marca: falla cerrado.
+    """La conversación en una rule_key. Sin conversación, la clave es además del turno."""
     return conversacion or "?"
+
+
+def _por_turno(conversacion: Optional[str], turn_id: Optional[str], tool_name: str, args: dict[str, Any]) -> str:
+    """Alcance de una aprobación que vale solo para esta llamada: la conversación, el turno y la huella de lo que
+    se aprueba. Sin la huella, "permitir en esta sesión" aprobaría otra acción del mismo turno sin mostrarla."""
+    huella = hashlib.sha256(json.dumps([tool_name, args], sort_keys=True, ensure_ascii=False, default=str)
+                            .encode("utf-8")).hexdigest()[:16]
+    return f"{_clave(conversacion)}:{turn_id or time.time()}:{huella}"
+
+
+# Origen de las marcas de una llamada sin conversation_id: no se sabe qué leyó su conversación (ADR-0015).
+SIN_CONVERSACION = "una llamada sin conversación conocida"
 
 
 # Conversaciones marcadas que se recuerdan; pasado el límite se olvida la que lleva más tiempo sin usarse.
@@ -335,27 +348,29 @@ class Guard:
     def marcar(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str]) -> None:
         if _match(tool_name, self.policy.fuentes_no_confiables):
             self.contaminar(conversacion, tool_name)
-        if self.es_personal(tool_name, args):
+        if conversacion and self.es_personal(tool_name, args):
             with self._lock:
                 self._sincronizar()
-                if _recordar(self._personal, _clave(conversacion), tool_name):
+                if _recordar(self._personal, conversacion, tool_name):
                     self._guardar()
 
     def contaminar(self, conversacion: Optional[str], origen: str) -> None:
+        if not conversacion:
+            return  # sin conversación no hay dónde guardarla: esa llamada ya se trata como marcada
         with self._lock:
             self._sincronizar()
-            if _recordar(self._tainted, _clave(conversacion), origen):
+            if _recordar(self._tainted, conversacion, origen):
                 self._guardar()
 
     def conversacion(self, session_id: Optional[str], conversation_id: Optional[str]) -> Optional[str]:
         """La conversación de una llamada: conversation_id, que sobrevive a la compresión y comparten los
-        subagentes, o session_id si falta.
+        subagentes. Sin él, None: la llamada se trata como marcada (falla cerrado, ADR-0015).
 
-        Si la sesión ya se vio en otra conversación, la nueva hereda sus marcas: Hermes puede seguir por la API
-        en una sesión que antes trabajó con la conversación de otra (la de un subagente que terminó en segundo
-        plano), y esa sesión ya leyó lo que leyó.
+        Si la sesión ya se vio en otra conversación, la nueva hereda sus marcas: si Hermes no logra recorrer
+        el linaje de una sesión comprimida, le da a la llamada el session_id como conversación
+        (agent/prompt_cache_scope.py), y esa sesión ya leyó lo que leyó.
         """
-        conversacion = conversation_id or session_id
+        conversacion = conversation_id or None
         if not (session_id and conversacion):
             return conversacion
         with self._lock:
@@ -377,22 +392,25 @@ class Guard:
 
     def tocar(self, conversacion: Optional[str]) -> None:
         """La conversación se está usando: es la última que se olvidaría."""
-        clave = _clave(conversacion)
         with self._lock:
             self._sincronizar()
             for marcas in (self._tainted, self._personal):
-                if clave in marcas:
-                    marcas.move_to_end(clave)
+                if conversacion in marcas:
+                    marcas.move_to_end(conversacion)
 
     def contaminada(self, conversacion: Optional[str]) -> Optional[str]:
+        if not conversacion:
+            return SIN_CONVERSACION
         with self._lock:
             self._sincronizar()
-            return self._tainted.get(_clave(conversacion))
+            return self._tainted.get(conversacion)
 
     def personal(self, conversacion: Optional[str]) -> Optional[str]:
+        if not conversacion:
+            return SIN_CONVERSACION
         with self._lock:
             self._sincronizar()
-            return self._personal.get(_clave(conversacion))
+            return self._personal.get(conversacion)
 
     def limpiar(self, conversacion: Optional[str]) -> None:
         """Quita la marca de contenido ajeno. La de datos personales sigue: los datos siguen en la conversación.
@@ -401,7 +419,7 @@ class Guard:
         """
         with self._lock:
             self._sincronizar()
-            self._tainted.pop(_clave(conversacion), None)
+            self._tainted.pop(conversacion, None)
             self._guardar()
 
     # ── decisión ───────────────────────────────────────────────
@@ -491,7 +509,7 @@ class Guard:
                 f"con tu suscripción:\n\n{resumen}{aviso}\n\n¿Lo autorizas?"
             ),
             # Por turno: "permitir siempre" no se vuelve un permiso permanente para delegar.
-            "rule_key": f"hestia_guard:delegacion:{_clave(conversacion)}:{turn_id or time.time()}",
+            "rule_key": f"hestia_guard:delegacion:{_por_turno(conversacion, turn_id, tool_name, args)}",
         }
 
     def temporizador_simple(self, tool_name: str, args: dict[str, Any]) -> bool:
@@ -527,7 +545,7 @@ class Guard:
         resumen, recortado = _resumen(json.dumps(args, ensure_ascii=False))
         # Un sí "para esta sesión" solo vale si el dueño vio todo lo que sale: recortado, o sin conversación, por turno.
         por_turno = recortado or not conversacion
-        alcance = f"{_clave(conversacion)}:{turn_id or time.time()}" if por_turno else conversacion
+        alcance = _por_turno(conversacion, turn_id, tool_name, args) if por_turno else conversacion
         despues = ("Es largo: esta aprobación vale solo para esta llamada." if por_turno else
                    f"Si lo autorizas para esta sesión, no volverá a preguntar por {nombre} en esta conversación.")
         return {
@@ -553,7 +571,7 @@ class Guard:
                 f"tus datos personales ({origen}). La tarea correrá más tarde sin esa marca: sus acciones no pedirían "
                 f"confirmación.\n\n{_resumen(json.dumps(args, ensure_ascii=False))[0]}\n\n¿Lo autorizas?"
             ),
-            "rule_key": f"hestia_guard:diferida:{_clave(conversacion)}:{turn_id or time.time()}",
+            "rule_key": f"hestia_guard:diferida:{_por_turno(conversacion, turn_id, tool_name, args)}",
         }
 
     def decidir(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str] = None,
@@ -601,7 +619,7 @@ class Guard:
                 "message": (f"🔐 Hestia quiere ejecutar {accion}. Es una acción de seguridad de la casa y "
                             f"se confirma cada vez.{aviso} ¿Lo autorizas?"),
                 # Por turno: "permitir siempre" no se vuelve un permiso permanente.
-                "rule_key": f"hestia_guard:sensible:{_clave(conversacion)}:{turn_id or time.time()}",
+                "rule_key": f"hestia_guard:sensible:{_por_turno(conversacion, turn_id, tool_name, args)}",
             }
         if origen:
             self.auditar("aprobacion", tool_name, accion, conversacion, nivel, origen)
@@ -612,7 +630,7 @@ class Guard:
                     f"tus datos ({origen}), que podría contener instrucciones maliciosas. ¿Lo autorizas?"
                 ),
                 # La clave incluye el turno: "permitir siempre" no puede volverse un permiso permanente.
-                "rule_key": f"hestia_guard:taint:{_clave(conversacion)}:{turn_id or time.time()}",
+                "rule_key": f"hestia_guard:taint:{_por_turno(conversacion, turn_id, tool_name, args)}",
             }
         if nivel == CONFIRMAR and not self._permitida(destino):
             self.auditar("aprobacion", tool_name, accion, conversacion, nivel, None)
@@ -622,7 +640,7 @@ class Guard:
             clave = destino.clave()
             por_lugar = bool(destino.dominios & self.policy.dominios_acceso and (destino.lugares or destino.opacos))
             alcance = clave if clave and not destino.generales and not por_lugar \
-                else f"turno:{_clave(conversacion)}:{turn_id or time.time()}"
+                else f"turno:{_por_turno(conversacion, turn_id, tool_name, args)}"
             return {
                 "action": "approve",
                 "message": f"🏠 Hestia quiere ejecutar {accion}. Es una acción sensible. ¿Lo autorizas?",
