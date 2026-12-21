@@ -7,7 +7,8 @@
 # MCP no ofrece start_google_auth, y la lectora no puede mostrarte la URL: hestia_lectora quita los enlaces.
 set -eu
 cd "$(dirname "$0")/.." || exit 1
-correo=$(sed -n 's/^USER_GOOGLE_EMAIL=//p' .env | tail -n 1 | tr -d "\r\"'")
+# Del entorno (sops exec-env) o del .env.
+correo=${USER_GOOGLE_EMAIL:-$(sed -n 's/^USER_GOOGLE_EMAIL=//p' .env 2>/dev/null | tail -n 1 | tr -d "\r\"'")}
 [ -n "$correo" ] || { echo "Define USER_GOOGLE_EMAIL en .env"; exit 1; }
 
 docker compose exec -T hestia-lectora-personal /opt/hermes/.venv/bin/python - "$correo" <<'EOF'

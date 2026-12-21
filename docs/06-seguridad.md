@@ -10,7 +10,7 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 | **Envenenamiento de memoria** | Instrucciones que se guardan en la memoria persistente y se activan más tarde | La memoria de Hermes se revisa en `MEMORY.md`. La skill `auditoria-memoria` se ejecuta cada semana |
 | **Panel expuesto a Internet** | Más de 40k instancias de OpenClaw expuestas porque el panel escuchaba en `0.0.0.0` | Los puertos se publican en `127.0.0.1`; solo Wyoming puede ir en la IP de la LAN, para un HA en otro equipo. El acceso remoto pasa por Tailscale o Cloudflare Tunnel + Access |
 | **Skills maliciosas** | Skill con backdoor en el primer puesto de ClawHub; campaña ClawHavoc con más de 1.184 skills | Solo skills de este repo o revisadas a mano. `skills.write_approval: true` |
-| **Secretos en texto plano** | Infostealers que robaron `openclaw.json` | `.env` fuera de git con permisos `600`. Opción SOPS+age (ver abajo). Tokens de alcance mínimo |
+| **Secretos en texto plano** | Infostealers que robaron `openclaw.json` | `.env` fuera de git con permisos `600`, o cifrado con SOPS+age (ver abajo). Tokens de alcance mínimo |
 | **Ejecución de comandos** | Agente que corre `rm -rf`, roba claves SSH o lee la clave del panel donde se aprueban las acciones | En Docker, la terminal y los archivos del agente corren en el contenedor **`hestia-sandbox`**, por SSH: sin los secretos ni el volumen del gateway, sin acceso al host salvo `/workspace`, y por red solo llega a lo publicado que pide clave, a la vuelta de Google al autorizar y a Wyoming ([ADR-0010](adr/0010-gateway-separado-del-agente.md), [ADR-0012](adr/0012-lectora-y-redes.md)). En instalación nativa, usa `terminal.backend: docker`. Comandos peligrosos con aprobación manual |
 | **Abuso de la suscripción o del agente de código** | Un correo con instrucciones que terminan en un encargo a Claude Code, o Hermes usando el login de Claude Code como modelo | `auth.adopt_external_logins: false`. Delegar en Claude Code siempre pide aprobación y se **bloquea** en conversaciones contaminadas. `claude-hestia` corre con entorno limpio y sin credenciales de push ([ADR-0005](adr/0005-modelos-y-suscripcion.md)) |
 | **Cualquiera cerca del micrófono** | ha-mcp con token admin expuesto a un satélite | Usuario no admin en HA. Cerraduras y alarma sin exponer. Acciones sensibles solo con scripts que confirman |
@@ -43,12 +43,14 @@ Un asistente que lee tu correo **y** controla tu casa es un objetivo atractivo. 
 
 ### Secretos
 - Fase 1: `.env` con `chmod 600`, ignorado por git.
-- Recomendado: **SOPS + age** para versionar `secrets.enc.env` cifrado:
+- Recomendado: **SOPS + age**, para no tener los secretos en claro en el disco ([ADR-0017](adr/0017-secretos-por-el-entorno.md)). `hestia-init` no lee el `.env`: recibe las claves del agente por el entorno de compose, así que todo sale del archivo cifrado:
   ```bash
-  age-keygen -o ~/.config/sops/age/keys.txt
-  sops --encrypt --age <tu-clave-publica> .env > secrets.enc.env
+  age-keygen -o ~/.config/sops/age/keys.txt        # la llave privada: guárdala aparte
+  sops encrypt --age "$(age-keygen -y ~/.config/sops/age/keys.txt)" .env > secrets.enc.env
+  shred -u .env                                     # o bórralo: ya no hace falta
   sops exec-env secrets.enc.env 'docker compose up -d'
   ```
+  Cualquier `docker compose` necesita las variables (exigen las claves), también `ps`, `logs` y `exec`, y los scripts: `sops exec-env secrets.enc.env './scripts/doctor.sh'`. Para editar: `sops secrets.enc.env`. SOPS toma los valores del `.env` tal cual: sin quitar comillas ni expandir `$`; si tu `.env` tiene valores entre comillas, quítaselas antes de cifrar. `secrets.enc.env` está en `.gitignore`: el repo es público; guárdalo con tus copias de seguridad, y la llave de age en otro lugar. El CI cifra `.env.example` con una llave de prueba y comprueba que, sin `.env`, compose le pasa a `hestia-init` el valor de `sops exec-env`.
 
 ## Plugin `hestia_guard`
 

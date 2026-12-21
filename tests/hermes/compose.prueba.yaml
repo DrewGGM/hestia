@@ -1,6 +1,6 @@
 # Override para probar la pila sin claves reales (tests/hermes/probar_sandbox.py, que define
-# HESTIA_PRUEBA_ENV y HESTIA_CANARIO): un modelo falso ocupa el lugar de LiteLLM en el puerto 4000 y
-# la pila usa un .env temporal con claves aleatorias, nunca el tuyo.
+# HESTIA_CANARIO): un modelo falso ocupa el lugar de LiteLLM en el puerto 4000, y la pila recibe por el
+# entorno claves aleatorias, nunca las de tu .env.
 # Ollama y Wyoming son servidores HTTP vacíos en sus puertos, con las redes y los puertos publicados de
 # docker-compose.yml: la prueba mide hasta dónde llega cada contenedor sin descargar modelos. Los MCP de
 # Google, GitHub y n8n son servidores MCP falsos (mcp_falso.py) sin cuenta: el de Google en su lugar,
@@ -19,12 +19,6 @@ x-mcp-falso: &mcp-falso
     - ./tests/hermes:/opt/prueba:ro
 
 services:
-  hestia-init:
-    environment:
-      HESTIA_ENV: /opt/hestia-prueba.env
-    volumes:
-      - ${HESTIA_PRUEBA_ENV:?lo define probar_sandbox.py}:/opt/hestia-prueba.env:ro
-
   hestia:
     environment:
       # Valor neutro que Hermes no oculta en la salida: si la terminal lo ve, ve el entorno del gateway.
@@ -65,7 +59,7 @@ services:
     volumes: !override
       - ./tests/hermes:/opt/prueba:ro
 
-  # mcp-salida los encuentra por GITHUB_MCP_URL y N8N_MCP_URL, del .env de la prueba.
+  # mcp-salida los encuentra por GITHUB_MCP_URL y N8N_MCP_URL, del entorno de la prueba.
   mcp-falso-github:
     <<: *mcp-falso
     command: ["github", "9001"]
@@ -74,7 +68,7 @@ services:
     <<: *mcp-falso
     command: ["n8n", "9002"]
 
-  # Home Assistant: Hestia lo encuentra en HASS_URL, del .env de la prueba.
+  # Home Assistant: Hestia lo encuentra en HASS_URL, del entorno de la prueba.
   mcp-falso-ha:
     <<: *mcp-falso
     command: ["home_assistant", "9003"]

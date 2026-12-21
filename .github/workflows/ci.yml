@@ -36,6 +36,26 @@ jobs:
             [ "$rc" = 1 ] || { echo "aceptó $url (salida $rc)"; exit 1; }
           done
 
+      - name: secretos con SOPS, sin .env
+        # La receta de docs/06-seguridad.md: compose recibe los secretos de sops exec-env y hestia-init, del
+        # entorno de compose. Sin .env en el repo.
+        env:
+          SOPS_VERSION: v3.13.3
+        run: |
+          set -eu
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          base=https://github.com/getsops/sops/releases/download/$SOPS_VERSION
+          curl -fsSLO "$base/sops-$SOPS_VERSION.linux.amd64" -fsSLO "$base/sops-$SOPS_VERSION.checksums.txt"
+          sha256sum -c --ignore-missing "sops-$SOPS_VERSION.checksums.txt"
+          sudo install -m 755 "sops-$SOPS_VERSION.linux.amd64" /usr/local/bin/sops
+          rm -f .env "sops-$SOPS_VERSION".*
+          age-keygen -o "$RUNNER_TEMP/age.txt" 2>/dev/null
+          sed 's/^LITELLM_MASTER_KEY=.*/LITELLM_MASTER_KEY=desde-sops/' .env.example > "$RUNNER_TEMP/claro.env"
+          sops encrypt --age "$(age-keygen -y "$RUNNER_TEMP/age.txt")" "$RUNNER_TEMP/claro.env" > secrets.enc.env
+          if grep -q desde-sops secrets.enc.env; then echo "secrets.enc.env quedó sin cifrar"; exit 1; fi
+          SOPS_AGE_KEY_FILE="$RUNNER_TEMP/age.txt" sops exec-env secrets.enc.env 'docker compose config --format json' > "$RUNNER_TEMP/compose.json"
+          python3 -c 'import json,sys; e = json.load(open(sys.argv[1]))["services"]["hestia-init"]["environment"]; assert e["LITELLM_MASTER_KEY"] == "desde-sops", e' "$RUNNER_TEMP/compose.json"
+
   image:
     # Construye la imagen hestia-agent (Hermes + Claude Code) y prueba los plugins dentro de Hermes
     runs-on: ubuntu-latest

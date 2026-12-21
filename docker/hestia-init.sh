@@ -1,24 +1,39 @@
 #!/bin/sh
 # Hestia · instala o actualiza la distribución dentro del volumen de Hermes (servicio hestia-init).
 # Corre como hermes, sin el arranque s6 de la imagen: ese arranque levanta un gateway, y aquí solo
-# se instala. Recibe del compose API_SERVER_KEY, las claves de las lectoras y HESTIA_CON_* (qué MCP
-# personales tienen credenciales).
+# se instala. Recibe del compose API_SERVER_KEY, las claves de las lectoras, las del agente y HESTIA_CON_*
+# (qué MCP tienen credenciales). No lee el .env: los secretos llegan por el entorno de compose, venga de
+# .env o de `sops exec-env` (ADR-0017).
 set -eu
 
 src=/opt/hestia-src
-# HESTIA_ENV solo lo cambia tests/hermes/probar_sandbox.py, para no usar tu .env.
-envfile=${HESTIA_ENV:-$src/.env}
 perfil=/opt/data/profiles/hestia
-[ -f "$envfile" ] || { echo "[hestia-init] falta .env (cp .env.example .env)"; exit 1; }
 
 hermes profile install "$src" --force --yes
 
-# Del .env del repo pasan al perfil hestia solo las claves que el agente usa. Las del panel, el túnel,
-# Google, GitHub y n8n se quedan fuera: el perfil es del agente y no necesita verlas (ADR-0007). Los
-# MCP de contenido ajeno son de las lectoras (ADR-0012, ADR-0013).
+# Al .env del perfil hestia pasan solo las claves que el agente usa, y solo si tienen valor. Las del panel,
+# el túnel, Google, GitHub y n8n se quedan fuera: el perfil es del agente y no necesita verlas (ADR-0007).
+# Los MCP de contenido ajeno son de las lectoras (ADR-0012, ADR-0013). La lista es la de environment en
+# docker-compose.yml.
+del_agente="LITELLM_MASTER_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS TELEGRAM_HOME_CHANNEL
+  WHATSAPP_ENABLED WHATSAPP_ALLOWED_USERS WHATSAPP_CLOUD_PHONE_NUMBER_ID WHATSAPP_CLOUD_ACCESS_TOKEN
+  WHATSAPP_CLOUD_APP_SECRET WHATSAPP_CLOUD_VERIFY_TOKEN HASS_URL HASS_TOKEN HASS_HOME_CHANNEL
+  HESTIA_GUARD_PERMITIDAS HESTIA_GUARD_SENSIBLES ELEVENLABS_API_KEY TZ"
+# Entre comillas simples, que Hermes lee tal cual: sin expandir $ ni cortar en #. Un valor con un salto de
+# línea o una comilla simple no pasa: podría agregar otra línea al .env del perfil.
+cr=$(printf '\r')
+nl='
+'
 umask 077
 {
-  grep -E '^(LITELLM_MASTER_KEY|TELEGRAM_[A-Z_]+|WHATSAPP_[A-Z_]+|HASS_[A-Z_]+|HESTIA_GUARD_[A-Z_]+|ELEVENLABS_API_KEY|TZ)=' "$envfile" || true
+  for clave in $del_agente; do
+    valor=$(printenv "$clave" || true)
+    case "$valor" in
+      "") ;;
+      *"$nl"*|*"$cr"*|*"'"*) echo "[hestia-init] $clave tiene un salto de línea o una comilla simple: no pasa al perfil" >&2 ;;
+      *) printf "%s='%s'\n" "$clave" "$valor" ;;
+    esac
+  done
   printf '%s\n' "LITELLM_BASE_URL=http://litellm:4000/v1" \
     "HESTIA_LECTORA_URL=http://hestia-lectora:8642" \
     "HESTIA_LECTORA_KEY=$HESTIA_LECTORA_KEY" \
@@ -62,14 +77,14 @@ for par in sys.argv[1:]:
 terminal="terminal.backend=ssh terminal.ssh_host=hestia-sandbox terminal.ssh_port=2222 terminal.ssh_user=hermes
   terminal.ssh_key=/opt/data/ssh/sandbox_ed25519 terminal.ssh_sync_files=false terminal.ssh_passthrough_env=false
   terminal.cwd=/workspace"
-# El MCP de Home Assistant viene apagado; se enciende si HASS_TOKEN está en .env. Solo en el perfil hestia:
+# El MCP de Home Assistant viene apagado; se enciende si hay HASS_TOKEN. Solo en el perfil hestia:
 # el default no tiene al guardián.
 casa=""
 [ -z "${HESTIA_CON_HA:-}" ] || casa="mcp_servers.home_assistant.enabled=true"
 # shellcheck disable=SC2086 # $terminal es una lista de clave=valor sin espacios
 configurar "$perfil" $terminal $casa
 
-# Los MCP de la lectora personal vienen apagados; se enciende el que tiene su credencial en .env.
+# Los MCP de la lectora personal vienen apagados; se enciende el que tiene su credencial.
 encender=""
 [ -z "${HESTIA_CON_GOOGLE:-}" ] || encender="$encender mcp_servers.google_workspace.enabled=true"
 [ -z "${HESTIA_CON_GITHUB:-}" ] || encender="$encender mcp_servers.github.enabled=true"

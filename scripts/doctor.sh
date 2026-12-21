@@ -11,17 +11,25 @@ FAILED=0
 
 echo "Hestia doctor"
 echo "─ Archivos"
-[ -f .env ] && ok ".env existe" || fail ".env no existe (cp .env.example .env)"
+secretos=1
 if [ -f .env ]; then
+  ok ".env existe"
   # shellcheck disable=SC1091
   set -a; . ./.env; set +a
+elif [ -n "${HESTIA_API_KEY:-}" ]; then
+  ok "secretos en el entorno (sops exec-env)"
+else
+  fail "no hay .env ni secretos en el entorno (cp .env.example .env, o sops exec-env secrets.enc.env ./scripts/doctor.sh)"
+  secretos=0
+fi
+if [ "$secretos" = 1 ]; then
   if [ -n "${OPENROUTER_API_KEY:-}" ]; then ok "OPENROUTER_API_KEY definida"
   elif [ -n "${ANTHROPIC_API_KEY:-}" ]; then ok "ANTHROPIC_API_KEY definida (recuerda cambiar los alias en config/litellm/config.yaml)"
   else fail "Falta OPENROUTER_API_KEY (o ANTHROPIC_API_KEY)"; fi
   case "${LITELLM_MASTER_KEY:-}" in ""|*cambia-esto*) fail "LITELLM_MASTER_KEY sin cambiar";; *) ok "LITELLM_MASTER_KEY definida";; esac
   case "${HESTIA_API_KEY:-}" in ""|*cambia-esto*) fail "HESTIA_API_KEY sin cambiar";; *) ok "HESTIA_API_KEY definida";; esac
   case "${HESTIA_PANEL_CLAVE:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_CLAVE sin cambiar: la Webapp quedaría con la clave publicada";;
-    *) if [ "${#HESTIA_PANEL_CLAVE}" -lt 24 ]; then fail "HESTIA_PANEL_CLAVE tiene menos de 24 caracteres: la Webapp no limita los intentos"; else ok "HESTIA_PANEL_CLAVE definida"; fi;; esac
+    *) if [ "${#HESTIA_PANEL_CLAVE}" -lt 24 ]; then fail "HESTIA_PANEL_CLAVE tiene menos de 24 caracteres: la Webapp solo limita a 10 intentos por minuto y por IP, y tras un túnel todos llegan de la misma"; else ok "HESTIA_PANEL_CLAVE definida"; fi;; esac
   case "${HESTIA_PANEL_SECRETO:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_SECRETO sin cambiar";; *) ok "HESTIA_PANEL_SECRETO definido";; esac
   for clave in HESTIA_LECTORA_KEY HESTIA_LECTORA_PERSONAL_KEY; do
     case "${!clave:-}" in ""|*cambia-esto*) fail "$clave sin cambiar";; *) ok "$clave definida";; esac
@@ -32,7 +40,7 @@ if [ -f .env ]; then
   case "$(pwd -P)/" in
     "${ws:-/nonexistent}"/*) fail "HESTIA_WORKSPACE contiene este repo: el agente leería .env en /workspace";;
   esac
-  if [ "$(stat -c %a .env 2>/dev/null || echo 600)" != "600" ]; then warn ".env debería tener permisos 600 (chmod 600 .env)"; fi
+  if [ -f .env ] && [ "$(stat -c %a .env 2>/dev/null || echo 600)" != "600" ]; then warn ".env debería tener permisos 600 (chmod 600 .env)"; fi
 fi
 
 echo "─ Contenedores"
