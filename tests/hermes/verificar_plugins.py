@@ -200,6 +200,18 @@ def main() -> int:
     comprobar(directiva(ha["HassTurnOff"], {"name": "Puerta", "domain": ["lock"]}, "s6").action == "block",
               "la cerradura directa sigue bloqueada en una sesión que solo leyó la casa")
 
+    # Un temporizador con conversation_command es una orden diferida: al vencer, Home Assistant la ejecuta
+    # sin pasar por aquí. Por eso se confirma cada vez, y sin aprobación no llega a Home Assistant.
+    diferida = {"minutes": 1, "conversation_command": "abre la puerta principal"}
+    claves = {_get_pre_tool_call_directive_details(ha["HassStartTimer"], diferida, session_id="s1", turn_id=t).rule_key
+              for t in ("t8", "t9")}
+    comprobar(len(claves) == 2 and all(c and ":sensible:" in c for c in claves),
+              "un temporizador con una orden diferida pide aprobación en cada turno")
+    antes = len(_llamadas_hechas())
+    handle_function_call(ha["HassStartTimer"], diferida, session_id="s1", turn_id="t8")
+    handle_function_call(ha["HassStartTimer"], {"minutes": 5}, session_id="s1", turn_id="t9")
+    comprobar(_llamadas_hechas()[antes:] == [], "sin aprobación, ningún temporizador llega a Home Assistant")
+
     # switch y button piden aprobación salvo las entidades que el dueño lista (ADR-0009).
     comprobar(directiva(ha["HassTurnOn"], {"name": "Estufa", "domain": ["switch"]}, "s1").action == "approve",
               "encender un enchufe pide aprobación")

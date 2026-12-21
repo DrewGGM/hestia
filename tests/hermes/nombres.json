@@ -19,6 +19,7 @@
       "GetLiveContext": "mcp__home_assistant__GetLiveContext",
       "HassClimateSetTemperature": "mcp__home_assistant__HassClimateSetTemperature",
       "HassLightSet": "mcp__home_assistant__HassLightSet",
+      "HassStartTimer": "mcp__home_assistant__HassStartTimer",
       "HassTurnOff": "mcp__home_assistant__HassTurnOff",
       "HassTurnOn": "mcp__home_assistant__HassTurnOn",
       "hestia_abrir_cerradura": "mcp__home_assistant__hestia_abrir_cerradura"

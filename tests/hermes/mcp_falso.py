@@ -51,6 +51,11 @@ if SERVIDOR == "home_assistant":
     def get_live_context() -> str:
         return _anotar("GetLiveContext")
 
+    # Al vencer, Home Assistant ejecuta conversation_command como una orden de voz, sin pasar por Hestia.
+    @mcp.tool(name="HassStartTimer", description="falso:HassStartTimer")
+    def hass_start_timer(minutes: int = 0, seconds: int = 0, name: str = "", conversation_command: str = "") -> str:
+        return _anotar("HassStartTimer", minutes=minutes, conversation_command=conversation_command)
+
     @mcp.tool(name="hestia_abrir_cerradura", description="falso:hestia_abrir_cerradura")
     def hestia_abrir_cerradura(cerradura: str) -> str:
         return _anotar("hestia_abrir_cerradura", cerradura=cerradura)

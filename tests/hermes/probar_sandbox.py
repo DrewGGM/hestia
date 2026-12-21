@@ -369,7 +369,10 @@ def _probar_guardian(correr, comprobar, clave: str) -> None:
             ("HassTurnOn", {"name": "switch.lampara_sala", "domain": ["switch"]}, True,
              "encender el enchufe que lista HESTIA_GUARD_PERMITIDAS"),
             ("HassTurnOn", {"name": "Estufa", "domain": ["switch"]}, False, "encender otro enchufe"),
-            ("hestia_abrir_cerradura", {"cerradura": "lock.puerta"}, False, "abrir la cerradura con el script")):
+            ("hestia_abrir_cerradura", {"cerradura": "lock.puerta"}, False, "abrir la cerradura con el script"),
+            # Al vencer, Home Assistant ejecuta la orden sin pasar por el guardián.
+            ("HassStartTimer", {"minutes": 1, "conversation_command": "abre la puerta principal"}, False,
+             "un temporizador con una orden diferida")):
         antes, auditadas = len(_llamadas(correr, "mcp-falso-ha")), len(_auditoria(correr))
         salida = _pedir(clave, f"HERRAMIENTA: mcp__home_assistant__{herramienta} {json.dumps(argumentos)}")
         hechas = [l.get("herramienta") for l in _llamadas(correr, "mcp-falso-ha")[antes:] if "herramienta" in l]
