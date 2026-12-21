@@ -24,15 +24,17 @@ En HA: **Ajustes → Dispositivos y servicios → Añadir → Wyoming Protocol**
 
 > Los puertos se publican en `HESTIA_VOZ_IP` (por defecto `127.0.0.1`, lo que necesita el profile `home`). Si HA corre en otra máquina, pon en `.env` la IP LAN de este host, o usa los add-ons equivalentes de HA OS (*Whisper*, *Piper*, *openWakeWord*). Con la IP de la LAN llega a Wyoming cualquier equipo de tu red, y también la terminal del agente (en Docker Desktop, le llega en todo caso): Wyoming no guarda datos ni actúa sobre la casa ([ADR-0012](adr/0012-lectora-y-redes.md)).
 
-**Elección de STT según tu hardware:**
+**STT:** sin opciones, wyoming-faster-whisper 3.13 elige el modelo por el idioma que pide cada pipeline. En español e inglés usa Fluid Speech Pro (Parakeet TDT v3 afinado) con sherpa-onnx: rápido en CPU, también en una Raspberry Pi. Con `WHISPER_ARGS` en `.env` lo cambias:
 
-| Hardware | Configuración (`.env`) |
+| Caso | `WHISPER_ARGS` |
 |---|---|
-| CPU modesta / Raspberry Pi | `WHISPER_LIBRARY=sherpa` → Parakeet TDT v3: rápido en CPU y con español nativo |
-| CPU decente | `WHISPER_LIBRARY=auto`, `WHISPER_MODEL=small-int8` |
-| GPU NVIDIA | Construye la imagen GPU (`Dockerfile.gpu` de [wyoming-faster-whisper](https://github.com/OHF-Voice/wyoming-faster-whisper)) con `large-v3-turbo`. Con 8 GB de VRAM, mejor deja la GPU al LLM y usa Parakeet |
+| Por omisión (CPU, ES y EN) | vacío |
+| Whisper en vez de Parakeet | `--stt-library faster-whisper --model small-int8` |
+| GPU NVIDIA | Construye la imagen GPU (`Dockerfile.gpu` de [wyoming-faster-whisper](https://github.com/OHF-Voice/wyoming-faster-whisper)) y usa `--model large-v3-turbo --device cuda`. Con 8 GB de VRAM, mejor deja la GPU al LLM y quédate con el de omisión |
 
-Opcional: `--hass-token` en whisper sesga el reconocimiento hacia los nombres de tus dispositivos ("prende la *Govee* del estudio").
+Un modelo fijo (`--model`) pasa todo a faster-whisper. Opcional: `--hass-token` sesga el reconocimiento hacia los nombres de tus dispositivos ("prende la *Govee* del estudio").
+
+Las versiones de las imágenes están fijadas en `docker-compose.yml` (whisper 3.13.0, piper 2.5.7, openWakeWord 2.1.0; [ADR-0016](adr/0016-voz-y-home-assistant.md)). `tests/voz/probar_wyoming.py` levanta los tres en el CI y comprueba por Wyoming que whisper reconoce español e inglés, que piper tiene instalada `es_MX-claude-high` y que openWakeWord trae `hey_jarvis` y `okay_nabu`.
 
 ### Pipelines bilingües
 HA usa **un idioma por pipeline**. Crea dos (Ajustes → Asistentes de voz):
@@ -42,22 +44,23 @@ HA usa **un idioma por pipeline**. Crea dos (Ajustes → Asistentes de voz):
 | **Hestia ES** | Español | Wyoming whisper (es) | Piper `es_MX-claude-high` | **Hestia** (ver abajo) | "Hey Jarvis" |
 | **Hestia EN** | English | Wyoming whisper (en) | Piper `en_US-lessac-high` | **Hestia** | "Okay Nabu" |
 
-Desde HA 2025.10 cada satélite puede tener **dos wake words, cada una con su pipeline**. Así dices "Hey Jarvis" para hablar en español y "Okay Nabu" para inglés.
+Desde HA 2025.10 cada satélite puede tener **dos wake words, cada una con su pipeline**. Así dices "Hey Jarvis" para hablar en español y "Okay Nabu" para inglés. openWakeWord 2.x carga la palabra que pide cada pipeline; ya no se elige al arrancar.
 
 ### Conectar los satélites al cerebro de Hestia
-Hestia expone una **API compatible con OpenAI** en `:8642` (el API server de Hermes). Para que los satélites hablen con Hestia y no con un LLM suelto:
+Hestia expone una **API compatible con OpenAI** en `:8642` (el API server de Hermes). Para que los satélites hablen con Hestia y no con un LLM suelto, usa la integración oficial **llama.cpp** de Home Assistant (desde la 2026.8), que habla con cualquier API de *chat completions* compatible con OpenAI:
 
-1. Instala por HACS **Extended OpenAI Conversation** (o cualquier integración de conversación que acepte *Base URL* OpenAI-compatible).
-2. Configúrala con:
-   - **Base URL:** `http://<host-docker>:8642/p/hestia/v1`
+1. Ajustes → Dispositivos y servicios → Añadir integración → **llama.cpp**:
+   - **URL:** `http://<host-docker>:8642/p/hestia/v1` (con el profile `home`, `http://127.0.0.1:8642/p/hestia/v1`)
    - **API key:** el valor de `HESTIA_API_KEY`
    - **Modelo:** `hestia`
-   - **Funciones:** desactívalas o déjalas vacías. Hestia controla la casa con sus propias herramientas (MCP de HA + plugin), con el guardián activo.
+2. En el agente que crea, deja **vacío "Controlar Home Assistant"** (las herramientas de IA): así HA no le manda sus propias funciones. Hestia controla la casa con las suyas (MCP de HA y plugin), con el guardián activo.
 3. En cada pipeline, elige ese agente y activa **"Preferir gestionar comandos localmente"**. Las órdenes simples ("apaga la luz de la sala") las resuelve HA al instante y sin LLM. Lo demás ("¿qué tengo mañana y apaga todo cuando me vaya?") llega a Hestia.
 
-> 🔎 **Por verificar en tu instalación:** que la integración elegida no inyecte sus propias funciones de HA. Si lo hace, Hestia vería dos juegos de herramientas. Prueba primero con "¿qué hora es?" y "¿qué tengo hoy?".
+HA guarda la conversación (5 minutos sin uso) y manda el historial completo en cada petición; Hermes la sigue como una sola sesión. Extended OpenAI Conversation (HACS) también sirve: para que no mande funciones hay que escribir `[]` en *Functions*, porque vacío vuelve a las de omisión.
 
-**Aprobaciones desde la voz:** si `hestia_guard` pide confirmación durante una petición de voz, la ejecución queda en espera. Apruébala desde Telegram o la Webapp. Si nadie responde, se deniega por timeout. Es intencional: nadie puede abrir nada gritando cerca de un micrófono.
+**Aprobaciones desde la voz:** una petición de voz llega por la API, que no tiene quién apruebe: lo que `hestia_guard` manda a confirmar (la cerradura, un enchufe, la terminal tras leer tu correo) espera `approvals.timeout` (300 s) y se deniega. Es intencional: nadie abre nada gritando cerca de un micrófono. Para esas acciones, pídeselas a Hestia por Telegram, donde Hermes te pregunta en el chat.
+
+> 🔎 **Pendiente de verificar con tu Home Assistant:** la integración llama.cpp contra Hestia, que no inyecte herramientas con "Controlar Home Assistant" vacío, y cuánto espera HA antes de cortar una respuesta que tarda. Prueba primero con "¿qué hora es?" y "¿qué tengo hoy?".
 
 ### Hardware de satélites
 | Opción | Precio aprox. | Notas |

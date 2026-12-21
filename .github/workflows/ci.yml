@@ -61,3 +61,10 @@ jobs:
         # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos,
         # ni por red el MCP de Google, Ollama o la lectora.
         run: python3 tests/hermes/probar_sandbox.py
+
+  voz:
+    # Las imágenes de Wyoming del profile voice, de verdad: descargan sus modelos y contestan por Wyoming
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tests/voz/probar_wyoming.py

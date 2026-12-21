@@ -250,7 +250,7 @@ services:
 
   # ── profile: local ────────────────────────────────────────
   ollama:
-    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    image: ollama/ollama:${OLLAMA_VERSION:-0.40.25}
     profiles: [local]
     restart: unless-stopped
     environment:
@@ -268,7 +268,7 @@ services:
       start_interval: 2s
 
   ollama-pull:
-    image: ollama/ollama:${OLLAMA_VERSION:-latest}
+    image: ollama/ollama:${OLLAMA_VERSION:-0.40.25}
     profiles: [local]
     restart: "no"
     environment:
@@ -282,21 +282,20 @@ services:
   # Home Assistant llega a Wyoming por un puerto publicado: con el profile home (red del host) basta
   # 127.0.0.1; si HA corre en otro equipo, HESTIA_VOZ_IP es la IP de este host en la LAN (ADR-0012).
   whisper:
-    image: rhasspy/wyoming-whisper:${WYOMING_WHISPER_VERSION:-latest}
+    image: rhasspy/wyoming-whisper:${WYOMING_WHISPER_VERSION:-3.13.0}
     profiles: [voice]
     restart: unless-stopped
-    # --stt-library auto elige el backend por idioma (Parakeet/sherpa o faster-whisper)
-    command: >-
-      --model ${WHISPER_MODEL:-small-int8}
-      --language ${WHISPER_LANGUAGE:-es}
-      --stt-library ${WHISPER_LIBRARY:-auto}
+    # Sin --model ni --language, wyoming-faster-whisper elige el modelo por el idioma que pide cada
+    # pipeline de Home Assistant: en español e inglés, Fluid Speech Pro (Parakeet TDT v3 afinado) con
+    # sherpa-onnx, rápido en CPU. WHISPER_ARGS agrega opciones (docs/04-voz.md).
+    command: ${WHISPER_ARGS:-}
     volumes:
       - whisper:/data
     ports:
       - "${HESTIA_VOZ_IP:-127.0.0.1}:10300:10300"
 
   piper:
-    image: rhasspy/wyoming-piper:${WYOMING_PIPER_VERSION:-latest}
+    image: rhasspy/wyoming-piper:${WYOMING_PIPER_VERSION:-2.5.7}
     profiles: [voice]
     restart: unless-stopped
     command: --voice ${PIPER_VOICE:-es_MX-claude-high}
@@ -306,10 +305,12 @@ services:
       - "${HESTIA_VOZ_IP:-127.0.0.1}:10200:10200"
 
   openwakeword:
-    image: rhasspy/wyoming-openwakeword:${WYOMING_OWW_VERSION:-latest}
+    image: rhasspy/wyoming-openwakeword:${WYOMING_OWW_VERSION:-2.1.0}
     profiles: [voice]
     restart: unless-stopped
-    command: --preload-model ${WAKE_WORD_MODEL:-hey_jarvis} --custom-model-dir /custom
+    # Trae hey_jarvis y okay_nabu, entre otros; carga el que pide Home Assistant. /custom, los propios
+    # (voice/wakeword).
+    command: --custom-model-dir /custom
     volumes:
       - ./voice/wakeword:/custom:ro
     ports:
@@ -320,7 +321,7 @@ services:
   # network_mode: host es necesario para descubrir dispositivos (mDNS, Matter). Funciona bien en Linux,
   # pero no en Docker Desktop para Windows/macOS.
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:${HA_VERSION:-stable}
+    image: ghcr.io/home-assistant/home-assistant:${HA_VERSION:-2026.12.3}
     profiles: [home]
     restart: unless-stopped
     network_mode: host
@@ -372,7 +373,7 @@ services:
   # ── profile: remote ───────────────────────────────────────
   # Publica la Webapp (hestia:9120) detrás de Cloudflare Access. Configura la ruta en Zero Trust.
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.12.2}
     profiles: [remote]
     restart: unless-stopped
     command: tunnel --no-autoupdate run
