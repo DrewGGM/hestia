@@ -133,7 +133,7 @@ Escríbele a tu bot de Telegram: *"Hola Hestia, ¿quién eres?"*.
    ```json
    { "grants": [ { "src": ["tag:hestia"], "dst": ["tag:ha"], "ip": ["tcp:8123"] } ] }
    ```
-4. Webapp: `--profile remote` con `CLOUDFLARE_TUNNEL_TOKEN`. En Cloudflare Zero Trust, crea la ruta pública hacia `http://hestia:9120` **protegida con Access** (tu correo).
+4. Webapp: `--profile remote` con `CLOUDFLARE_TUNNEL_TOKEN` y, en `HESTIA_PANEL_URL`, la URL pública (`https://hestia.tu-dominio.com`): la Webapp rechaza las escrituras que no vienen de su propia dirección. En Cloudflare Zero Trust, crea la ruta pública hacia `http://hestia:9120` **protegida con Access** (tu correo). La Webapp sigue pidiendo su usuario y contraseña detrás de Access ([ADR-0020](adr/0020-perfil-remoto.md)).
 5. Si quieres el modelo local de tu PC con GPU: `OLLAMA_API_BASE=http://<ip-tailscale-del-pc>:11434`.
 6. Google OAuth en un VPS: haz el primer login con un túnel SSH (`ssh -L 8000:localhost:8000 vps`) y abre la URL de autorización en tu navegador.
 

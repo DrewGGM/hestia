@@ -103,5 +103,10 @@ fi
 # Perfil default: la misma terminal, sin navegador ni web (como config.yaml) y la Webapp, que es del
 # gateway.
 # shellcheck disable=SC2086
-configurar /opt/data $terminal 'agent.disabled_toolsets=["browser","web"]' webapp.enabled=true webapp.host=0.0.0.0 webapp.port=9120
+# Tras el túnel (profile remote), la Webapp necesita saber su dirección pública: solo acepta escrituras que
+# vengan de ella.
+panel=""
+[ -z "${HESTIA_PANEL_URL:-}" ] || panel="webapp.public_url=$HESTIA_PANEL_URL"
+# shellcheck disable=SC2086
+configurar /opt/data $terminal 'agent.disabled_toolsets=["browser","web"]' webapp.enabled=true webapp.host=0.0.0.0 webapp.port=9120 $panel
 echo "[hestia-init] perfil hestia listo"

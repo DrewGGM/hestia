@@ -21,3 +21,4 @@
 | [0017](0017-secretos-por-el-entorno.md) | hestia-init recibe los secretos por el entorno, y SOPS los descifra al lanzar compose |
 | [0018](0018-instalacion-respaldos-y-cortafuegos.md) | Instalador, copias de seguridad con hermes backup y cortafuegos del host |
 | [0019](0019-panel-web.md) | El panel es la Webapp de Hermes, y la auditoría del guardián se consulta con /guard auditoria |
+| [0020](0020-perfil-remoto.md) | El perfil remoto: Tailscale en el host, cloudflared con versión fija y la dirección pública del panel |

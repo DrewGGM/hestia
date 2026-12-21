@@ -10,7 +10,7 @@ Hestia está construida sobre [Hermes Agent](https://github.com/NousResearch/her
 [![CI](https://github.com/DrewGGM/hestia/actions/workflows/ci.yml/badge.svg)](https://github.com/DrewGGM/hestia/actions/workflows/ci.yml)
 ![Hermes](https://img.shields.io/badge/Hermes_Agent-v1.0.7-7c3aed)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![Estado](https://img.shields.io/badge/estado-fase_1-orange)
+![Estado](https://img.shields.io/badge/estado-construido%2C_falta_verificar_con_cuentas-orange)
 
 </div>
 
@@ -68,9 +68,8 @@ flowchart LR
 
 ```bash
 git clone https://github.com/DrewGGM/hestia.git && cd hestia
-cp .env.example .env          # llena OPENROUTER_API_KEY, LITELLM_MASTER_KEY, HESTIA_API_KEY, TELEGRAM_*
-docker compose up -d          # cerebro (Hermes + LiteLLM)
-./scripts/doctor.sh           # verifica que todo esté bien
+./scripts/instalar.sh         # .env con claves aleatorias; luego pon OPENROUTER_API_KEY y TELEGRAM_*
+./scripts/instalar.sh --arrancar   # cerebro (Hermes + LiteLLM), cortafuegos del host y doctor
 ```
 
 Escríbele a tu bot de Telegram: *"Hola Hestia, ¿quién eres?"* 👋
@@ -131,22 +130,26 @@ hestia chat        # luego /voice on (Ctrl+B) o /wake on ("Hey Hermes")
 
 Un asistente que lee tu correo **y** abre tu puerta es un objetivo. Esto es lo que hace Hestia:
 - 🔒 **Cerraduras y alarma nunca se exponen al agente.** Solo funcionan con scripts que te piden confirmación en el celular.
-- 🧪 **El contenido externo contamina la sesión.** Después de leer un correo o una web, *cualquier* acción física pide aprobación (`hestia_guard`).
-- ✋ **Lo irreversible pide aprobación:** enviar correos, comandos peligrosos, escrituras en GitHub y n8n, skills nuevas y cada encargo a Claude Code.
+- 🧪 **El contenido externo marca la conversación.** Después de leer un correo o una web, *cualquier* acción física pide aprobación (`hestia_guard`), también en los subagentes.
+- 📤 **Hestia no hace de puente.** Después de leer tu correo, tu agenda, GitHub o n8n, la terminal, la búsqueda web y lo que pueda sacar esos datos piden tu aprobación.
+- ✋ **Lo irreversible pide aprobación:** comandos peligrosos, skills nuevas, cada encargo a Claude Code y los temporizadores que llevan una orden. Hestia no escribe en Google, GitHub ni n8n.
 - 🔑 **Tu suscripción de Claude no se usa como cerebro:** eso va contra los términos de Anthropic. Solo la usa el CLI oficial de Claude Code cuando le delegas programación.
 - 🌐 **Nada se expone a Internet:** lo publicado escucha en `127.0.0.1` (Wyoming, en la LAN si tu HA está en otro equipo), y el acceso remoto va por Tailscale o Cloudflare Access.
 - 📨 **El contenido ajeno lo leen otras instancias:** la web la lee una lectora sin ningún dato personal; el correo, el calendario, GitHub y n8n, otra con solo herramientas de lectura y sin salida a Internet. Ninguna tiene terminal ni acceso a la casa, y Hestia solo recibe un resumen con forma fija y los enlaces reemplazados.
-- 📜 **Auditoría:** cada acción física queda registrada en `logs/hestia_audit.jsonl`.
+- 📜 **Auditoría:** cada acción física queda registrada en `logs/hestia_audit.jsonl` (`/guard auditoria`).
+- 🔐 **Secretos y copias:** el `.env` puede ir cifrado con SOPS, y las copias de seguridad, con age.
 
 ## Estado
 
-🚧 **Fase 1 en curso.** Ya están la investigación, la arquitectura, la distribución de Hermes, las skills, el plugin de seguridad (probado en CI dentro de Hermes v1.0.7) y el stack Docker. Siguen la casa y la voz (fase 2). Ver el [roadmap](docs/08-roadmap.md).
+🚧 **Construido y probado con falsos; falta verificarlo con cuentas y con la casa.** Están la distribución de Hermes, las skills, el guardián, las dos lectoras, la voz (Wyoming), el panel, SOPS, las copias de seguridad, el instalador y el cortafuegos del host, todo probado en CI con modelos y servidores falsos. Falta la primera conversación con una key real, Home Assistant y los satélites reales, las cuentas de Google, GitHub y n8n, y el acceso remoto. Ver el [roadmap](docs/08-roadmap.md).
 
 ## Desarrollo
 
 ```bash
 pip install pytest pyyaml
 pytest -q                  # pruebas del guardián + validación de skills, YAML y compose
+python tests/hermes/probar_sandbox.py   # la pila entera con modelos y servidores falsos (Docker)
+python tests/voz/probar_wyoming.py      # las imágenes de voz, de verdad (descarga más de 1 GB)
 ```
 
 ## Créditos

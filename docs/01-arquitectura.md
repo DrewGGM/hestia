@@ -123,7 +123,7 @@ Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)
 [VPS: docker compose --profile remote]           [Casa]
   ├─ hermes ─ litellm ─ (Claude/OpenRouter)  ⇄  Tailscale  ⇄  Home Assistant + Wyoming
   ├─ hestia-sandbox (terminal del agente)
-  └─ tailscale sidecar (tag:hestia → tag:ha:8123)         └─ Ollama opcional en el PC
+  └─ Tailscale en el host (tag:hestia → tag:ha:8123)      └─ Ollama opcional en el PC
 ```
 El VPS **nunca** abre puertos. Toda la comunicación con la casa pasa por la tailnet, con ACLs que solo permiten `hestia → ha:8123`.
 
