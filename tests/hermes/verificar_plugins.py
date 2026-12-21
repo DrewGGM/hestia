@@ -335,8 +335,11 @@ def main() -> int:
                                                    session_id="r2", turn_id="t2", conversation_id="c1").action == "approve",
               "la marca sigue en el turno siguiente, con otro session_id de la misma conversación")
     comprobar(_get_pre_tool_call_directive_details(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]},
-                                                   session_id="r1", turn_id="t3", conversation_id="c2").action is None,
-              "otra conversación no hereda la marca aunque venga del mismo session_id")
+                                                   session_id="r3", turn_id="t3", conversation_id="c2").action is None,
+              "otra conversación, con su propia sesión, no hereda la marca")
+    comprobar(_get_pre_tool_call_directive_details(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]},
+                                                   session_id="r1", turn_id="t4", conversation_id="c3").action == "approve",
+              "una sesión que vuelve con otra conversación lleva sus marcas")
 
     # Plugin homeassistant: su lista de herramientas está fijada en nombres.json; si cambia, falla arriba.
     comprobar(directiva("ha_call_service", {"domain": "lock", "service": "unlock", "entity_id": "lock.puerta"},
