@@ -72,7 +72,8 @@ Todo esto está construido y probado con falsos; falta hacerlo una vez con lo re
 - [x] Copias de seguridad del volumen de Hermes (`scripts/respaldo.sh` y `restaurar.sh`, con age): probado en CI la copia de ida y vuelta en la misma máquina (ADR-0018). Pendiente de verificación manual: restaurar en otra máquina. Home Assistant usa sus propias copias automáticas
 
 ## Ideas futuras
-- Endurecer la salida del sandbox: red `internal` sin salida directa y un proxy con lista de dominios permitidos (git, npm, Claude Code). Cerraría también el acceso a Wyoming (ADR-0012)
+- Endurecer la salida del sandbox: red `internal` sin salida directa y un proxy con lista de dominios permitidos (git, npm, Claude Code). Cerraría el acceso a la LAN y a Wyoming (ADR-0012, ADR-0021)
+- Sacar el token de Claude Code del alcance de la terminal del agente: es la decisión abierta del ADR-0021
 - Visión: cámaras de HA con un modelo multimodal ("¿quién está en la puerta?")
 - Presencia por habitación (ESPresense) para que responda en el satélite más cercano
 - Integración con la plataforma EAM y la DIAN reutilizando las skills existentes del usuario
