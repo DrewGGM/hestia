@@ -49,8 +49,8 @@ memory:
 # ── Seguridad ──
 agent:
   # browser_exec ejecuta Python del agente dentro del gateway, fuera del sandbox de la terminal
-  # (ADR-0010). La web, el correo, el calendario, GitHub y n8n los lee la lectora: consultar_lectora
-  # (ADR-0006, ADR-0012).
+  # (ADR-0010). La web, el correo, el calendario, GitHub y n8n los leen las lectoras: consultar_lectora
+  # (ADR-0006, ADR-0012, ADR-0013).
   disabled_toolsets: [browser, web]
 
 auth:
@@ -73,7 +73,7 @@ approvals:
 plugins:
   enabled:
     - hestia_guard                 # confirmaciones y auditoría (plugins/hestia_guard)
-    - hestia_lectora               # consultar_lectora: resúmenes de la instancia lectora (plugins/hestia_lectora)
+    - hestia_lectora               # consultar_lectora: resúmenes de las lectoras (plugins/hestia_lectora)
     - homeassistant                # se instala con: hermes plugins install homeassistant
 
 # ── Voz ──
@@ -114,8 +114,8 @@ platforms:
       cooldown_seconds: 60
 
 # ── Herramientas externas (MCP) ──
-# Aquí solo la casa. Google Workspace, GitHub y n8n traen contenido ajeno: van en la lectora
-# (config/lectora/config.yaml).
+# Aquí solo la casa. Google Workspace, GitHub y n8n traen contenido ajeno: van en la lectora personal
+# (config/lectora-personal/config.yaml).
 mcp_servers:
   # Fase 2: MCP Server integrado de Home Assistant. Solo ve las entidades expuestas a Assist.
   homeassistant:

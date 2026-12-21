@@ -33,12 +33,12 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 
 ## Fase 3: Vida digital (semanas 3–5)
 **Meta:** agenda, correo, tareas, negocios, universidad y finanzas.
-- [ ] Google Workspace MCP en la lectora, solo lectura y detrás de una puerta con clave (hecho y probado con un servidor falso y con la imagen real sin cuenta; apagado hasta decidir cómo separarlo de la web, ADR-0012, y falta verificarlo con una cuenta real)
-- [ ] Escrituras en Google, GitHub y n8n (crear eventos, tareas y borradores; comentar issues; reintentar flujos) desde la actuadora, con aprobación
-- [ ] GitHub MCP (solo lectura) y n8n MCP en la lectora (configurados y apagados; falta verificarlos con cuentas reales)
+- [x] Dos lectoras (ADR-0013): la web, sin datos personales, y la personal, con Google, GitHub y n8n, solo herramientas de lectura en lista cerrada y sin salida a Internet salvo `mcp-salida`. Probado en CI con MCP falsos: la lista que Hermes le ofrece, que las de lectura corren sin aprobación y las que escriben no existen, que no abre conexión fuera de su red y que la web no llega a los MCP personales
+- [ ] Google Workspace, GitHub y n8n con cuentas reales en la lectora personal (falta la verificación manual, y autorizar Google con el navegador)
+- [ ] Escrituras en Google, GitHub y n8n (crear eventos, tareas y borradores; comentar issues; reintentar flujos). Trabajo futuro: pide diseñar cómo aprueba el dueño cada escritura y en qué instancia se hace, sin darle a la lectora personal nada que escriba
 - [ ] Skills: `gestion-correo`, `universidad`, `finanzas-personales`, `estado-negocios`
 - [ ] Cron: briefing diario 7:00, resumen semanal y auditoría de memoria
-- [x] Separación de privilegios: instancia lectora y actuadora (ADR-0004, ADR-0006, ADR-0012). La lectora corre en `hestia-lectora` solo con web y MCP; probado en CI con un modelo falso que Hermes solo le ofrece `web_search` y `web_extract`, y que Hestia le pregunta por `consultar_lectora`
+- [x] Separación de privilegios: lectoras y actuadora (ADR-0004, ADR-0006, ADR-0012, ADR-0013). Probado en CI con un modelo falso que Hestia pregunta por `consultar_lectora`, que la web va a la lectora web y lo personal a la personal, y que a la web Hermes solo le ofrece `web_search` y `web_extract`
 - [ ] Jev como clasificador de riesgo y complejidad (si hay acceso a la API)
 
 ## Fase 4: Voz premium y autonomía (semanas 5–8)

@@ -25,7 +25,16 @@ jobs:
           docker compose -f docker-compose.yml -f compose.gpu.yaml \
             --profile local --profile voice --profile home --profile workspace --profile remote config -q
       - name: shellcheck
-        run: shellcheck -S warning scripts/*.sh docker/*.sh
+        run: shellcheck -S warning scripts/*.sh docker/*.sh config/*/*.sh
+      - name: mcp-salida no arranca con una URL que se colaría en su Caddyfile
+        # Sale con 1 antes de llegar a caddy run (que no termina: timeout daría 124).
+        run: |
+          for url in "$(printf 'https://a.example/mcp\nreverse_proxy otro:80')" "https://a.example/m cp" "ftp://a.example"; do
+            rc=0
+            timeout 60 docker run --rm -e GITHUB_MCP_URL="$url" -v "$PWD/config/mcp-salida:/etc/caddy:ro" \
+              --entrypoint /bin/sh caddy:2.11.9-alpine /etc/caddy/salida.sh || rc=$?
+            [ "$rc" = 1 ] || { echo "aceptó $url (salida $rc)"; exit 1; }
+          done
 
   image:
     # Construye la imagen hestia-agent (Hermes + Claude Code) y prueba los plugins dentro de Hermes

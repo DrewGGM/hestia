@@ -1,0 +1,41 @@
+# ADR-0013: Dos lectoras: la web, sin datos personales, y la personal, sin salida a Internet
+
+- **Estado:** aceptada (2026-12-20)
+- **Completa:** el [ADR-0012](0012-lectora-y-redes.md), que dejó Google Workspace, GitHub y n8n apagados en la lectora hasta esta decisión
+
+## Contexto
+Con la web y el correo en la misma lectora, una inyección en un correo podía hacerle leer otros correos y mandarlos en la URL de una página (`web_extract`). El dueño eligió separar: una lectora web sin ningún dato personal, y una lectora personal con Google, GitHub y n8n y sin ninguna herramienta que traiga o mande a una URL cualquiera. Escribir en esos servicios queda fuera.
+
+Lo comprobado en Hermes 1.0.7, primero en el código y después ejecutándolo con servidores MCP falsos:
+- Con `trust: untrusted` Hermes pide aprobación para cada herramienta del servidor, también las de lectura (`tools/mcp/policy.py`). Por la API sin streaming nadie puede aprobar: la petición espera `approvals.timeout` (300 s por omisión) y la llamada no se ejecuta. Con `trust: full` se ejecuta sin preguntar.
+- `mcp_servers.<servidor>.tools.include` es una lista cerrada: lo que no está ahí no se registra (`tools/mcp/handlers.py`, `_make_tool_filter`), y `tools.resources: false` y `tools.prompts: false` quitan las utilidades que Hermes añade a cada servidor. `sampling` y `elicitation` vienen encendidos: un servidor podría hacer que la lectora llame al modelo que él elija (`tools/mcp/connection.py`).
+- Con MCP activos, Hermes esconde sus herramientas tras `tool_search`, `tool_describe` y `tool_call` (`tools/deferral.py`). `tools.tool_search.enabled: "off"` le pasa al modelo cada herramienta tal cual.
+- Una red de Docker con `internal: true` no tiene salida: en la prueba, ni en Linux ni en Docker Desktop, un contenedor que solo está en ella abre conexión a nada fuera de esa red.
+
+## Decisión
+1. **Dos contenedores**, no dos perfiles en uno: la red es por contenedor, y la lectora personal necesita una sin salida.
+   - `hestia-lectora` (la web): solo el toolset `web` y solo la red `lectora` (con el gateway y LiteLLM). Ya no recibe la clave del MCP de Google ni la de GitHub ni la de n8n.
+   - `hestia-lectora-personal`: solo los MCP `google_workspace`, `github` y `n8n`, con `trust: full` y una lista cerrada de herramientas de lectura cada uno ([`config/lectora-personal/config.yaml`](../../config/lectora-personal/config.yaml)), sin resources, prompts, sampling ni elicitation, sin `tool_search` y con `web`, terminal, archivos, código, memoria, skills, cron y delegación apagados. Su clave es `HESTIA_LECTORA_PERSONAL_KEY`, obligatoria en `.env`.
+2. **Red `personal`, interna:** el gateway, la lectora personal, LiteLLM, la puerta del MCP de Google y `mcp-salida`. La lectora personal solo está en ella: del gateway alcanza la API y la Webapp, que piden clave, aunque no tiene herramienta con qué llamarlas.
+3. **`mcp-salida`** (Caddy 2.11.9, [`config/mcp-salida/salida.sh`](../../config/mcp-salida/salida.sh)): está en `personal` y en `default`, y es la única salida de la lectora personal hacia fuera de Docker. Reenvía `/github` a `GITHUB_MCP_URL` (por omisión, el MCP remoto de GitHub) y `/n8n` a `N8N_MCP_URL`, y responde 404 a lo demás. Las claves no las guarda: las pone la lectora en cada petición.
+4. **Listas de lectura:** Google, el correo, el calendario, las tareas y Drive, sin `get_drive_file_download_url` (guarda archivos y da una URL); el MCP sigue además en solo lectura. GitHub, repos, issues, pull requests y Actions sin escribir, con `X-MCP-Readonly`. n8n, buscar flujos y ver sus ejecuciones (n8n 2.34 o más nueva), sin `execute_workflow`. n8n también pasa a `trust: full`: con su lista de lectura no hay nada que aprobar, y en `untrusted` ninguna llamada pasaría.
+5. **Encendido por credencial:** los tres MCP vienen apagados en el repo; `hestia-init` enciende el que tiene su credencial en `.env` (`GOOGLE_WORKSPACE_MCP_KEY`, `GITHUB_PAT`, `N8N_MCP_URL`). Compose le pasa solo si existe (`${VAR:+si}`), no la credencial.
+6. **`hestia_lectora` enruta:** la fuente `web` va a la lectora web; `correo`, `calendario`, `tareas`, `drive`, `github` y `n8n`, a la personal. `fuentes` es obligatoria, y cada pregunta va a una sola lectora: si se piden las dos, responde un error que pide preguntar por separado. Así la web nunca recibe una pregunta escrita para la personal, que puede llevar datos del correo. El resultado dice qué lectora contestó (`lectora`).
+
+## Consecuencias
+- ✅ `tests/hermes/probar_sandbox.py` lo prueba con la pila real y MCP falsos de Google, GitHub y n8n, cada uno con una herramienta que escribe:
+  - A la lectora personal Hermes solo le ofrece las herramientas de lectura de su lista que existen en los falsos; las que escriben, `web_search`, `web_extract`, `tool_call`, la terminal y los archivos no existen. Las de lectura se ejecutan sin aprobación y llegan con su clave; a GitHub, con `X-MCP-Readonly`. Ninguna escritura llega a los MCP.
+  - Con GitHub en `trust: untrusted` (y `approvals.timeout` en 5 s), la API de la lectora no ejecuta `issue_read`.
+  - La lectora personal no resuelve nombres de fuera de su red ni de Internet, y no abre conexión a Internet (1.1.1.1, 8.8.8.8, example.com), a los MCP falsos por nombre o IP, al resto de la pila (tampoco a Wyoming) ni al host (lo publicado, SSH y el puerto de Home Assistant); el gateway, como control, sí llega a Internet. Solo llega a LiteLLM, a la puerta del MCP de Google, al gateway y a `mcp-salida`, que responde 404 a otra ruta, a una URL en la ruta y a una petición de proxy, y con otro `Host` sigue yendo a GitHub.
+  - La lectora web solo tiene `web_search` y `web_extract`, no resuelve la lectora personal, `mcp-salida` ni el MCP de Google, no llega a ellos por el host, y por IP solo llega a la puerta publicada en Docker Desktop, que le pide una clave que no tiene.
+- ✅ `tests/test_lectora.py` cubre el reparto de fuentes, que una pregunta sin fuentes o con las dos lectoras no sale, y la falla de una lectora. `tests/test_repo.py` fija las listas revisadas de herramientas, `tool_search`, sampling y elicitation apagados, las redes, y que la lectora web no recibe credenciales personales.
+- ✅ `mcp-salida` no arranca con una URL de destino que tenga espacios o saltos de línea, o que no sea `http(s)://host[:puerto][/ruta]`: lo demás se copiaría tal cual en su Caddyfile. El CI lo prueba con las tres formas.
+- ⚠️ **Hestia sigue siendo un puente:** recibe el resumen saneado de la lectora personal y tiene la terminal del sandbox, con salida a Internet, y la lectora web. Una inyección en un correo que pase el saneo (sin enlaces, pero con texto) podría intentar que Hestia busque o mande algo afuera. Hoy esa sesión queda marcada y pide confirmación para lo físico y para delegar código, pero no para la terminal ni para preguntar a la lectora web. Pendiente de decisión del dueño.
+- ⚠️ Lecturas como señal: abrir un archivo de Drive o un repo que controla otra persona le puede dejar ver que se leyó (actividad de Drive en Workspace). No lleva el contenido de otros correos.
+- ⚠️ La lectora personal llega a LiteLLM con la clave maestra: es su modelo, y la conversación va al proveedor (OpenRouter), como en todas las instancias.
+- ⚠️ Las listas usan los nombres actuales de cada MCP. Si GitHub o n8n renombran una herramienta, desaparece de la lectora (falla cerrado) hasta actualizar la lista. Las versiones de n8n anteriores a la 2.34 usan otros nombres.
+- ⚠️ La clave de n8n viaja sin cifrar dentro de la red `personal` y, si `N8N_MCP_URL` es `http://`, también por tu LAN; la de GitHub sale por HTTPS desde `mcp-salida`.
+- ⚠️ Otro gateway de Hermes: hasta 2 GB más de memoria. Corre aunque no haya ninguna credencial.
+- ⚠️ El [ADR-0012](0012-lectora-y-redes.md) decía, leído en el código, que la lectora rechazaría las llamadas `untrusted`. Ejecutado: no las rechaza de inmediato, espera `approvals.timeout` y no las ejecuta.
+- ⚠️ **Escrituras fuera de alcance:** crear eventos, tareas o borradores, comentar issues y reintentar flujos queda en el roadmap. Pide diseñar cómo aprueba el dueño cada escritura y en qué instancia se hace.
+- ⚠️ Pendiente de verificación manual: la lectora personal con cuentas reales de Google, GitHub y n8n.

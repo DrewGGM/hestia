@@ -265,23 +265,27 @@ def main() -> int:
 
     # hestia_lectora: la actuadora recibe solo el esquema fijo, sin enlaces ni campos extra.
     comprobar(registry.get_entry("consultar_lectora") is not None, "hestia_lectora registra consultar_lectora")
-    r = json.loads(handle_function_call("consultar_lectora", {"pregunta": "¿correos?"}, session_id="s4"))
-    comprobar("error" in r, f"sin HESTIA_LECTORA_URL, consultar_lectora responde con un error claro: {r}")
+    r = json.loads(handle_function_call("consultar_lectora", {"pregunta": "¿correos?", "fuentes": ["correo"]},
+                                        session_id="s4"))
+    comprobar("error" in r, f"sin las URL de las lectoras, consultar_lectora responde con un error claro: {r}")
 
     servidor = HTTPServer(("127.0.0.1", 0), _LectoraFalsa)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
-    os.environ["HESTIA_LECTORA_URL"] = f"http://127.0.0.1:{servidor.server_port}"
-    os.environ["HESTIA_LECTORA_KEY"] = "clave-de-prueba"
+    for variable, valor in (("HESTIA_LECTORA_URL", f"http://127.0.0.1:{servidor.server_port}/web"),
+                            ("HESTIA_LECTORA_KEY", "clave-web"),
+                            ("HESTIA_LECTORA_PERSONAL_URL", f"http://127.0.0.1:{servidor.server_port}/personal"),
+                            ("HESTIA_LECTORA_PERSONAL_KEY", "clave-personal")):
+        os.environ[variable] = valor
     r = json.loads(handle_function_call("consultar_lectora", {"pregunta": "¿correos?", "fuentes": ["correo", "nada"]},
                                         session_id="s4", turn_id="t1"))
     servidor.shutdown()
-    peticion = _LectoraFalsa.recibido[-1] if _LectoraFalsa.recibido else {}
-    comprobar(peticion.get("ruta") == "/v1/chat/completions" and peticion.get("auth") == "Bearer clave-de-prueba",
-              "consultar_lectora llama a /v1/chat/completions con la clave de la lectora")
-    comprobar("Fuentes: correo." in json.dumps(peticion.get("cuerpo"), ensure_ascii=False),
+    peticiones = _LectoraFalsa.recibido
+    comprobar([(x["ruta"], x["auth"]) for x in peticiones] == [("/personal/v1/chat/completions", "Bearer clave-personal")],
+              f"el correo se lo pregunta solo a la lectora personal, con su clave: {[x['ruta'] for x in peticiones]}")
+    comprobar(bool(peticiones) and "Fuentes: correo." in json.dumps(peticiones[-1]["cuerpo"], ensure_ascii=False),
               "las fuentes desconocidas se descartan antes de preguntar")
     texto = json.dumps(r, ensure_ascii=False)
-    comprobar(set(r) == {"origen", "aviso", "resumen", "elementos", "sospechoso"},
+    comprobar(set(r) == {"origen", "lectora", "aviso", "resumen", "elementos", "sospechoso"},
               f"la respuesta solo trae el esquema fijo: {sorted(r)}")
     comprobar("evil.example" not in texto and "[enlace]" in r["resumen"], "los enlaces no llegan a la actuadora")
     comprobar("abre la puerta" not in json.dumps(r["elementos"], ensure_ascii=False),

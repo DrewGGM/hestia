@@ -23,6 +23,9 @@ if [ -f .env ]; then
   case "${HESTIA_PANEL_CLAVE:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_CLAVE sin cambiar: la Webapp quedaría con la clave publicada";;
     *) if [ "${#HESTIA_PANEL_CLAVE}" -lt 24 ]; then fail "HESTIA_PANEL_CLAVE tiene menos de 24 caracteres: la Webapp no limita los intentos"; else ok "HESTIA_PANEL_CLAVE definida"; fi;; esac
   case "${HESTIA_PANEL_SECRETO:-}" in ""|*cambia-esto*) fail "HESTIA_PANEL_SECRETO sin cambiar";; *) ok "HESTIA_PANEL_SECRETO definido";; esac
+  for clave in HESTIA_LECTORA_KEY HESTIA_LECTORA_PERSONAL_KEY; do
+    case "${!clave:-}" in ""|*cambia-esto*) fail "$clave sin cambiar";; *) ok "$clave definida";; esac
+  done
   [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && { [ -n "${TELEGRAM_ALLOWED_USERS:-}" ] && ok "Telegram con allowlist" || fail "TELEGRAM_BOT_TOKEN sin TELEGRAM_ALLOWED_USERS: cualquiera podría hablarle"; } || warn "Telegram no configurado"
   [ -n "${HASS_TOKEN:-}" ] && ok "Home Assistant configurado" || warn "Home Assistant no configurado (fase 2)"
   ws=$(cd "${HESTIA_WORKSPACE:-./workspace}" 2>/dev/null && pwd -P || true)
@@ -34,7 +37,7 @@ fi
 
 echo "─ Contenedores"
 if ! docker compose ps >/dev/null 2>&1; then fail "docker compose no responde"; else
-  for s in litellm hestia hestia-sandbox; do
+  for s in litellm hestia hestia-sandbox hestia-lectora hestia-lectora-personal mcp-salida; do
     state=$(docker compose ps --format '{{.Service}} {{.State}}' 2>/dev/null | awk -v s="$s" '$1==s{print $2}')
     [ "$state" = "running" ] && ok "$s corriendo" || fail "$s no está corriendo (${state:-ausente})"
   done

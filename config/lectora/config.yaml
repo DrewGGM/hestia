@@ -1,10 +1,11 @@
 # ─────────────────────────────────────────────────────────────
-# Hestia · Instancia lectora (ADR-0006, ADR-0012)
+# Hestia · Lectora web (ADR-0006, ADR-0012, ADR-0013)
 # hestia-init la copia como /opt/data/config.yaml del servicio hestia-lectora en cada arranque: edita
 # este archivo, no el del volumen. Las ${VAR} salen del entorno del servicio en docker-compose.yml.
 #
-# Lee contenido que escribe cualquiera y se lo resume a Hestia (plugin hestia_lectora). Por eso solo
-# tiene las herramientas web y los MCP de abajo: ni terminal, ni archivos, ni memoria, ni la casa.
+# Lee páginas que escribe cualquiera y se las resume a Hestia (plugin hestia_lectora). Por eso solo
+# tiene las herramientas web: ni terminal, ni archivos, ni memoria, ni la casa, ni datos personales
+# (esos los lee la lectora personal, config/lectora-personal/config.yaml).
 # ─────────────────────────────────────────────────────────────
 
 timezone: "America/Bogota"
@@ -45,42 +46,12 @@ curator:
 auth:
   adopt_external_logins: false
 
-# Lista cerrada para su API: lo que no está aquí no existe para la lectora. Los nombres que no son
-# toolsets de Hermes son servidores MCP.
+# Lista cerrada para su API: lo que no está aquí no existe para la lectora.
 platform_toolsets:
-  api_server: [web, google_workspace, github, n8n]
+  api_server: [web]
 
 agent:
   # Por si una versión nueva de Hermes suma toolsets a la lista de arriba.
   disabled_toolsets: [terminal, file, code_execution, browser, computer_use, delegation, cronjob, memory,
                       skills, session_search, todo, clarify, kanban, tts, image_gen, video_gen, vision,
                       video, connections]
-
-mcp_servers:
-  # Profile workspace. Apagado hasta decidir cómo se separa de la web (ADR-0012).
-  google_workspace:
-    url: "${GOOGLE_WORKSPACE_MCP_URL}"
-    headers:
-      Authorization: "Bearer ${GOOGLE_WORKSPACE_MCP_KEY}"
-    enabled: false
-    trust: untrusted
-    timeout: 120
-
-  # GitHub oficial (remoto), solo lectura. Apagado hasta decidir cómo se separa de la web (ADR-0012).
-  github:
-    url: "https://api.githubcopilot.com/mcp/"
-    headers:
-      Authorization: "Bearer ${GITHUB_PAT}"
-      X-MCP-Readonly: "true"
-      X-MCP-Toolsets: "repos,issues,pull_requests,actions"
-    enabled: false
-    trust: untrusted
-
-  # n8n (MCP de instancia, n8n ≥ 2.18). Apagado hasta decidir cómo se separa de la web, y sus
-  # herramientas pueden ejecutar flujos (ADR-0012).
-  n8n:
-    url: "${N8N_MCP_URL}"
-    headers:
-      Authorization: "Bearer ${N8N_MCP_TOKEN}"
-    enabled: false
-    trust: untrusted

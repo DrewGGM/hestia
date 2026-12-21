@@ -83,22 +83,24 @@ Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto 
 - Para revocar el acceso: borra el token (`docker compose exec -u hermes hestia-sandbox rm /opt/data/secrets/claude_code_oauth_token`) y revócalo en claude.ai.
 
 ## Activar integraciones por fase
-Cambia `enabled: false` a `true` en `mcp_servers` cuando tengas las credenciales. Home Assistant va en `config.yaml`; lo que trae contenido ajeno va en la **lectora**, `config/lectora/config.yaml` ([ADR-0012](adr/0012-lectora-y-redes.md)). Los de la lectora quedan apagados por ahora: ver el paso 4 de *Autorizar tu cuenta de Google*.
+Home Assistant va en `config.yaml`: cambia su `enabled: false` a `true` cuando tengas las credenciales. Lo que trae contenido ajeno lo leen las lectoras ([ADR-0013](adr/0013-dos-lectoras.md)): la web, `config/lectora/config.yaml`, y Google, GitHub y n8n, la **lectora personal**, `config/lectora-personal/config.yaml`. En la lectora personal no edites `enabled`: `hestia-init` enciende cada servidor cuando su credencial está en `.env`.
 
 | Servidor | Dónde | Fase | Requiere |
 |---|---|---|---|
 | `homeassistant` | `config.yaml` | 2 | `HASS_URL`, `HASS_TOKEN`, la integración MCP Server en HA |
-| `google_workspace` | `config/lectora/config.yaml` | 3 | profile `workspace`, `GOOGLE_OAUTH_*`, `USER_GOOGLE_EMAIL`, `GOOGLE_WORKSPACE_MCP_KEY` |
-| `github` | `config/lectora/config.yaml` | 3 | `GITHUB_PAT` (fine-grained, solo lectura) |
-| `n8n` | `config/lectora/config.yaml` | 3 | MCP de instancia activado en n8n, `N8N_MCP_URL`, `N8N_MCP_TOKEN` |
+| `google_workspace` | `config/lectora-personal/config.yaml` | 3 | profile `workspace`, `GOOGLE_OAUTH_*`, `USER_GOOGLE_EMAIL`, `GOOGLE_WORKSPACE_MCP_KEY` |
+| `github` | `config/lectora-personal/config.yaml` | 3 | `GITHUB_PAT` (fine-grained, solo lectura) |
+| `n8n` | `config/lectora-personal/config.yaml` | 3 | MCP de instancia activado en n8n 2.34 o más nueva, `N8N_MCP_URL`, `N8N_MCP_TOKEN` |
 
-Después: `docker compose up -d --force-recreate hestia-init hestia-lectora` (o `hestia` si cambiaste `config.yaml`). Hestia no lee esas fuentes: le pregunta a la lectora con `consultar_lectora` y recibe un resumen con los enlaces reemplazados. La lectora es de **solo lectura**: crear eventos, tareas o borradores, comentar en GitHub o reintentar en n8n todavía no están disponibles.
+Después: `docker compose up -d --force-recreate hestia-init hestia-lectora-personal mcp-salida` (o `hestia` si cambiaste `config.yaml`). Hestia no lee esas fuentes: le pregunta a la lectora con `consultar_lectora` y recibe un resumen con los enlaces reemplazados.
+
+La lectora personal solo tiene las herramientas de lectura que lista su `config.yaml` (`tools.include`) y está en una red sin salida a Internet: llega a GitHub y a n8n por `mcp-salida`, que no reenvía a nada más. Si agregas una herramienta a la lista, que sea de lectura, y que no traiga ni mande nada a una URL. Crear eventos, tareas o borradores, comentar en GitHub o reintentar en n8n todavía no están disponibles.
 
 ### Autorizar tu cuenta de Google
 1. En Google Cloud Console crea un ID de cliente OAuth de tipo *App de escritorio* y llena `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` y `USER_GOOGLE_EMAIL` en `.env`. Genera `GOOGLE_WORKSPACE_MCP_KEY` con `openssl rand -hex 32`.
 2. `docker compose --profile workspace up -d`.
 3. `./scripts/google-autorizar.sh` le pide tus calendarios al MCP; sin cuenta autorizada, imprime la URL de Google. Ábrela en el navegador de este equipo y acepta: Google vuelve a `http://localhost:8000/oauth2callback`. Corre el script otra vez: ahora lista tus calendarios. En un VPS, abre antes un túnel (`ssh -L 8000:localhost:8000 vps`).
-4. **Todavía no actives `google_workspace`, `github` ni `n8n` en la lectora:** falta decidir cómo se separa el contenido personal de la salida a Internet ([ADR-0012](adr/0012-lectora-y-redes.md)). La autorización de Google ya queda hecha.
+4. Con `GOOGLE_WORKSPACE_MCP_KEY` en `.env`, la lectora personal ya tiene Google encendido. Pregúntale a Hestia por tu agenda.
 
 El MCP no pide clave a sus clientes; la pide `google-workspace-proxy`, la única puerta hacia él. Solo `/oauth2callback` pasa sin clave, porque llega desde tu navegador.
 

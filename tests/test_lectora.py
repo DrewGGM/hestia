@@ -1,5 +1,6 @@
 """Pruebas de la lógica pura de hestia_lectora (sin Hermes). La prueba dentro de Hermes está en tests/hermes."""
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -86,10 +87,62 @@ def test_limites_de_cantidad():
     assert len(r["elementos"]) == lectora.MAX_ELEMENTOS and len(r["sospechoso"]) == lectora.MAX_SOSPECHOSO
 
 
-def test_peticion_sin_fuentes_validas_usa_todas():
-    p = lectora.construir_peticion("¿qué hay?", ["inventada"])
-    assert "Fuentes: " + ", ".join(lectora.FUENTES) in p["messages"][1]["content"]
-    assert p["stream"] is False
+@pytest.mark.parametrize("fuentes, grupos", [
+    ([], {}),
+    (["inventada"], {}),
+    (["web"], {"web": ["web"]}),
+    (["github", "correo", "nada"], {"personal": ["correo", "github"]}),
+    (["web", "calendario"], {"personal": ["calendario"], "web": ["web"]}),
+])
+def test_cada_fuente_va_a_su_lectora(fuentes, grupos):
+    assert lectora.repartir(fuentes) == grupos
+
+
+def test_las_lectoras_se_reparten_todas_las_fuentes():
+    web, personal = lectora.LECTORAS["web"], lectora.LECTORAS["personal"]
+    assert web == ("web",) and not set(web) & set(personal) and set(web) | set(personal) == set(lectora.FUENTES)
+
+
+def test_peticion():
+    p = lectora.construir_peticion("¿qué hay?", ["correo", "github"])
+    assert "Fuentes: correo, github." in p["messages"][1]["content"] and p["stream"] is False
+
+
+_CREDENCIALES = {"web": ("http://web", "clave-web"), "personal": ("http://personal", "clave-personal")}
+
+
+@pytest.mark.parametrize("fuentes, url, clave, propias", [
+    (["web"], "http://web", "clave-web", ["web"]),
+    (["correo", "n8n", "nada"], "http://personal", "clave-personal", ["correo", "n8n"]),
+])
+def test_cada_pregunta_va_a_una_lectora_con_su_clave(monkeypatch, fuentes, url, clave, propias):
+    vistas = []
+
+    def consultar(pregunta, fuentes, url, clave):
+        vistas.append((fuentes, url, clave))
+        return lectora.sanear({"resumen": "hola"})
+
+    monkeypatch.setattr(lectora, "consultar", consultar)
+    r = json.loads(lectora.preguntar("¿qué hay?", fuentes, _CREDENCIALES))
+    assert vistas == [(propias, url, clave)]
+    assert r["origen"] == "hestia-lectora" and r["lectora"] == url.removeprefix("http://") and r["resumen"] == "hola"
+
+
+@pytest.mark.parametrize("fuentes", [[], ["inventada"], ["web", "correo"]])
+def test_sin_fuentes_o_con_las_dos_lectoras_no_pregunta(monkeypatch, fuentes):
+    """La web nunca recibe una pregunta escrita para la personal (ADR-0013)."""
+    monkeypatch.setattr(lectora, "consultar", lambda *a: pytest.fail("no debe preguntar"))
+    assert "error" in json.loads(lectora.preguntar("¿hay correos del banco?", fuentes, _CREDENCIALES))
+
+
+def test_lectora_caida_o_sin_configurar(monkeypatch):
+    def consultar(pregunta, fuentes, url, clave):
+        raise RuntimeError("no pude hablar con ella: caída")
+
+    monkeypatch.setattr(lectora, "consultar", consultar)
+    assert json.loads(lectora.preguntar("x", ["web"], _CREDENCIALES)) == {"error": "lectora web: no pude hablar con ella: caída"}
+    sin = {"web": _CREDENCIALES["web"], "personal": ("", "")}
+    assert json.loads(lectora.preguntar("x", ["correo"], sin)) == {"error": "la lectora personal no está configurada"}
 
 
 def test_palabra_dos_puntos_no_es_enlace():

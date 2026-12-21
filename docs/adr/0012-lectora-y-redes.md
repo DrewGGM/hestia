@@ -1,6 +1,7 @@
 # ADR-0012: La lectora en su propio contenedor, y redes que no se cruzan
 
 - **Estado:** aceptada (2026-12-20)
+- **Completada por:** el [ADR-0013](0013-dos-lectoras.md) (dos lectoras)
 - **Completa:** el [ADR-0006](0006-instancia-lectora.md) (el despliegue de la lectora) y el [ADR-0010](0010-gateway-separado-del-agente.md) (el sandbox alcanzaba los puertos del host)
 
 ## Contexto
@@ -37,11 +38,8 @@ Lo comprobado en el código de Hermes 1.0.7:
 - ⚠️ En solo lectura el MCP no ofrece `start_google_auth`: la URL de Google la da la primera herramienta que se usa sin cuenta, y como el saneo de la lectora quita los enlaces, `scripts/google-autorizar.sh` la pide directo al MCP.
 - ⚠️ La vuelta de Google se alcanza sin clave, también desde el sandbox por la IP de la puerta. Sin un `state` emitido por el MCP no hace nada. El puerto 8000 se publica siempre, aunque solo haga falta al autorizar la cuenta.
 - ⚠️ **Escrituras pendientes:** la lectora es de solo lectura (Google en solo lectura, GitHub con `X-MCP-Readonly`) y la actuadora ya no tiene esos MCP. Crear eventos, tareas o borradores, comentar en GitHub y reintentar en n8n quedan fuera hasta diseñar cómo los hace la actuadora con aprobación. Las skills lo dicen.
-- ⚠️ **No actives todavía Google, GitHub ni n8n en la lectora. Pendiente de decisión del dueño:**
-  - Con `trust: untrusted`, Hermes pide aprobación para cualquier herramienta del servidor, también las de lectura (`tools/mcp/policy.py`), y una llamada a la API sin streaming no tiene quién apruebe: la lectora rechazaría todas sus llamadas MCP. Visto en el código de Hermes, no ejecutado.
-  - La lectora tendría a la vez el correo y salida a Internet (`web_extract` y `web_search`): una inyección en un correo podría hacer que lea otros correos y los mande en la URL de una página. El saneo protege a la actuadora, no a la lectora.
-  - Las opciones (separar una lectora web y una de datos personales sin web, o quitar la web mientras haya un MCP personal activo) cambian lo que Hestia puede hacer y lo que consume. Mientras tanto los tres MCP vienen apagados y la prueba solo cubre la lectora con la web.
-- ⚠️ n8n: sus herramientas pueden ejecutar flujos.
+- ✅ **Resuelto en el [ADR-0013](0013-dos-lectoras.md):** Google, GitHub y n8n pasan a una lectora personal sin web y sin salida a Internet, con listas cerradas de lectura y `trust: full`; esta lectora queda solo con la web. Aquí quedaban apagados porque, con `trust: untrusted`, la API no tiene quién apruebe, y porque la lectora tendría a la vez el correo y la web.
+- ⚠️ n8n: sus herramientas pueden ejecutar flujos (en el ADR-0013, la lectora personal solo tiene las de lectura).
 - ⚠️ Buscar en la web pasa por la lectora: una vuelta más de modelo. Es más lento y cuesta un poco más.
 - ⚠️ Otro gateway de Hermes: más memoria (límite de 2 GB). Si la lectora cae, Hestia arranca igual y `consultar_lectora` responde con un error.
 - ⚠️ La lectora recibe `LITELLM_MASTER_KEY`, la clave maestra de LiteLLM. Una clave virtual limitada a sus modelos pide la base de datos de LiteLLM, que Hestia no usa.

@@ -2,7 +2,7 @@
 # Hestia · Stack completo
 #
 # Profiles (combínalos según dónde corra):
-#   (sin profile) → cerebro: Hermes (gateway + sandbox de la terminal + lectora) + LiteLLM (router de modelos)
+#   (sin profile) → cerebro: Hermes (gateway + sandbox de la terminal + las dos lectoras) + LiteLLM (router de modelos)
 #   local         → Ollama (modelo local)        · GPU NVIDIA: añade -f compose.gpu.yaml
 #   voice         → Wyoming: STT, TTS y wake word para Home Assistant
 #   home          → Home Assistant en contenedor (o usa el que ya tengas)
@@ -45,6 +45,7 @@ services:
       - ./:/opt/hestia-src:ro
       - sandbox-ssh:/opt/sandbox-ssh
       - lectora-data:/opt/lectora
+      - lectora-personal-data:/opt/lectora-personal
     # Sin el arranque s6 de la imagen: ese arranque levanta un gateway, y aquí solo se instala.
     entrypoint: ["/bin/sh", "/opt/hestia-src/docker/hestia-init.sh"]
     init: true
@@ -54,6 +55,11 @@ services:
       # Hestia contesta en /p/hestia/v1 con esta clave, que va en el .env de su perfil.
       API_SERVER_KEY: ${HESTIA_API_KEY:?Define HESTIA_API_KEY en .env}
       HESTIA_LECTORA_KEY: ${HESTIA_LECTORA_KEY:?Define HESTIA_LECTORA_KEY en .env}
+      HESTIA_LECTORA_PERSONAL_KEY: ${HESTIA_LECTORA_PERSONAL_KEY:?Define HESTIA_LECTORA_PERSONAL_KEY en .env}
+      # Solo si están las credenciales: hestia-init enciende cada MCP de la lectora personal (ADR-0013).
+      HESTIA_CON_GOOGLE: ${GOOGLE_WORKSPACE_MCP_KEY:+si}
+      HESTIA_CON_GITHUB: ${GITHUB_PAT:+si}
+      HESTIA_CON_N8N: ${N8N_MCP_URL:+si}
 
   # Terminal y archivos del agente (ADR-0010): un contenedor aparte, sin los secretos ni el volumen del
   # gateway. El gateway entra por SSH con la llave que genera hestia-init; sshd corre sin root.
@@ -105,7 +111,7 @@ services:
     # Sin el repo ni /workspace: el gateway no los necesita, y los comandos del agente corren en el sandbox.
     volumes:
       - hermes-data:/opt/data
-    networks: [default, sandbox, lectora]
+    networks: [default, sandbox, lectora, personal]
     ports:
       - "127.0.0.1:8642:8642"           # API OpenAI-compatible (Home Assistant → Hestia)
       - "127.0.0.1:9120:9120"           # Webapp (pide usuario y contraseña)
@@ -122,17 +128,19 @@ services:
         condition: service_healthy
       hestia-sandbox:
         condition: service_healthy
-      # Arrancada basta: si la lectora cae, Hestia sigue con la casa y consultar_lectora responde un error.
+      # Arrancadas basta: si una lectora cae, Hestia sigue con la casa y consultar_lectora responde un error.
       hestia-lectora:
+        condition: service_started
+      hestia-lectora-personal:
         condition: service_started
     deploy:
       resources:
         limits:
           memory: 4G
 
-  # Instancia lectora (ADR-0006, ADR-0012): lee correo, calendario, web, GitHub y n8n, y le devuelve a
-  # Hestia un resumen con forma fija. Sin terminal, archivos, memoria ni casa: solo las herramientas web
-  # y los MCP de config/lectora/config.yaml, que hestia-init copia a su volumen en cada arranque.
+  # Lectora web (ADR-0006, ADR-0012, ADR-0013): lee páginas y le devuelve a Hestia un resumen con forma
+  # fija. Sin terminal, archivos, memoria, casa ni datos personales: solo las herramientas web de
+  # config/lectora/config.yaml, que hestia-init copia a su volumen en cada arranque.
   hestia-lectora:
     <<: *hermes
     restart: unless-stopped
@@ -146,14 +154,9 @@ services:
       TZ: ${TZ:-America/Bogota}
       LITELLM_BASE_URL: http://litellm:4000/v1
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Define LITELLM_MASTER_KEY en .env}
-      GOOGLE_WORKSPACE_MCP_URL: http://google-workspace-proxy:8000/mcp
-      GOOGLE_WORKSPACE_MCP_KEY: ${GOOGLE_WORKSPACE_MCP_KEY:-}
-      GITHUB_PAT: ${GITHUB_PAT:-}
-      N8N_MCP_URL: ${N8N_MCP_URL:-}
-      N8N_MCP_TOKEN: ${N8N_MCP_TOKEN:-}
     volumes:
       - lectora-data:/opt/data
-    # Ni default ni sandbox: no ve Ollama, Wyoming ni la terminal del agente.
+    # Solo lectora: no ve Ollama, Wyoming, la terminal del agente, la lectora personal ni sus MCP.
     networks: [lectora]
     healthcheck: *salud-api
     depends_on:
@@ -165,6 +168,56 @@ services:
       resources:
         limits:
           memory: 2G
+
+  # Lectora personal (ADR-0013): correo, calendario, tareas y Drive de Google, GitHub y n8n, con una
+  # lista cerrada de herramientas de solo lectura (config/lectora-personal/config.yaml). Sin web,
+  # terminal ni archivos, y en una red sin salida a Internet: solo llega a LiteLLM, a la puerta del MCP
+  # de Google, a mcp-salida, que lleva a GitHub y a n8n y a nada más, y al gateway (su API y la Webapp
+  # piden clave).
+  hestia-lectora-personal:
+    <<: *hermes
+    restart: unless-stopped
+    command: ["gateway", "run"]
+    environment:
+      API_SERVER_ENABLED: "true"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${HESTIA_LECTORA_PERSONAL_KEY:?Define HESTIA_LECTORA_PERSONAL_KEY en .env}
+      API_SERVER_MODEL_NAME: hestia-lectora-personal
+      GATEWAY_ALLOW_ALL_USERS: "false"
+      TZ: ${TZ:-America/Bogota}
+      LITELLM_BASE_URL: http://litellm:4000/v1
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Define LITELLM_MASTER_KEY en .env}
+      GOOGLE_WORKSPACE_MCP_URL: http://google-workspace-proxy:8000/mcp
+      GOOGLE_WORKSPACE_MCP_KEY: ${GOOGLE_WORKSPACE_MCP_KEY:-}
+      GITHUB_PAT: ${GITHUB_PAT:-}
+      N8N_MCP_TOKEN: ${N8N_MCP_TOKEN:-}
+    volumes:
+      - lectora-personal-data:/opt/data
+    networks: [personal]
+    healthcheck: *salud-api
+    depends_on:
+      hestia-init:
+        condition: service_completed_successfully
+      litellm:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  # La única salida de la lectora personal hacia fuera de Docker: reenvía /github al MCP de GitHub y
+  # /n8n al de tu n8n, y responde 404 a lo demás (config/mcp-salida/salida.sh arma su Caddyfile). Los destinos salen de
+  # GITHUB_MCP_URL y N8N_MCP_URL; las claves las pone la lectora.
+  mcp-salida:
+    image: caddy:${CADDY_VERSION:-2.11.9-alpine}
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/caddy/salida.sh"]
+    environment:
+      GITHUB_MCP_URL: ${GITHUB_MCP_URL:-https://api.githubcopilot.com/mcp/}
+      N8N_MCP_URL: ${N8N_MCP_URL:-}
+    volumes:
+      - ./config/mcp-salida:/etc/caddy:ro
+    networks: [default, personal]
 
   # Router de modelos: un endpoint para Claude, Ollama y OpenRouter (config/litellm/config.yaml)
   litellm:
@@ -181,7 +234,7 @@ services:
       OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://ollama:11434}
     volumes:
       - ./config/litellm/config.yaml:/app/config.yaml:ro
-    networks: [default, lectora]
+    networks: [default, lectora, personal]
     ports:
       - "127.0.0.1:4000:4000"           # doctor.sh y Hestia en el PC; pide LITELLM_MASTER_KEY
     # La imagen no trae curl; este es el healthcheck del compose oficial de LiteLLM.
@@ -276,7 +329,7 @@ services:
       - /run/dbus:/run/dbus:ro
 
   # ── profile: workspace ────────────────────────────────────
-  # Solo lo usa la lectora, y en modo de solo lectura (ADR-0012). El MCP no pide clave a sus clientes:
+  # Solo lo usa la lectora personal, y en modo de solo lectura (ADR-0012, ADR-0013). El MCP no pide clave a sus clientes:
   # la pide google-workspace-proxy, el único que llega a él.
   google-workspace-mcp:
     image: ghcr.io/taylorwilsdon/google_workspace_mcp:${GOOGLE_WORKSPACE_MCP_VERSION:-2.10.2}
@@ -310,7 +363,7 @@ services:
       GOOGLE_WORKSPACE_MCP_KEY: ${GOOGLE_WORKSPACE_MCP_KEY:-}
     volumes:
       - ./config/google-workspace/Caddyfile:/etc/caddy/Caddyfile:ro
-    networks: [lectora, google]
+    networks: [personal, google]
     ports:
       - "127.0.0.1:8000:8000"
 
@@ -329,8 +382,12 @@ networks:
   # Solo el gateway y el sandbox: la terminal del agente no resuelve LiteLLM ni los demás servicios.
   # Sí sale a Internet y al host (ADR-0010).
   sandbox:
-  # El gateway, la lectora, LiteLLM y la puerta del MCP de Google.
+  # El gateway, la lectora web y LiteLLM.
   lectora:
+  # El gateway, la lectora personal, LiteLLM, la puerta del MCP de Google y mcp-salida. Sin salida a
+  # Internet: la lectora personal, que solo está aquí, no tiene ruta hacia fuera (ADR-0013).
+  personal:
+    internal: true
   # La puerta y el MCP de Google, que sale a las APIs de Google.
   google:
 
@@ -339,6 +396,7 @@ volumes:
   sandbox-data:
   sandbox-ssh:
   lectora-data:
+  lectora-personal-data:
   ollama:
   whisper:
   piper:

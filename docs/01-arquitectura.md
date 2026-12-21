@@ -42,7 +42,8 @@ flowchart TB
 
   subgraph Herramientas["5 · Herramientas (MCP)"]
     HA["Home Assistant<br/>MCP Server / plugin HA"]
-    LE["Instancia lectora<br/>solo web y MCP, sin casa"]
+    LW["Lectora web<br/>solo la web, sin datos personales"]
+    LP["Lectora personal<br/>solo lectura, sin salida a Internet"]
     GW["Google Workspace MCP<br/>Calendar · Gmail · Tasks"]
     GH["GitHub MCP"]
     N8N["n8n MCP"]
@@ -62,8 +63,8 @@ flowchart TB
   H --> R
   R --> OL & CL & OR
   H --> HA
-  H -->|consultar_lectora| LE
-  LE --> GW & GH & N8N
+  H -->|consultar_lectora| LW & LP
+  LP --> GW & GH & N8N
   HA --> DEV
 ```
 
@@ -110,7 +111,8 @@ flowchart TB
 [PC/mini-PC: docker compose --profile local --profile voice]
   ├─ hermes (gateway) ─ litellm ─ ollama (GPU)
   │    ├─ SSH ─ hestia-sandbox (terminal, archivos, Claude Code, /workspace)
-  │    └─ API ─ hestia-lectora (web, correo, calendario, GitHub, n8n; solo lectura)
+  │    ├─ API ─ hestia-lectora (web)
+  │    └─ API ─ hestia-lectora-personal (correo, calendario, tareas, Drive, GitHub, n8n; solo lectura, sin Internet)
   ├─ wyoming whisper/piper/openwakeword
   └─ home assistant (o uno existente en la red)
 Acceso remoto: Tailscale (o Cloudflare Tunnel + Access para la Webapp)
@@ -139,13 +141,17 @@ hestia/
 ├── skills/                     # skills (SKILL.md, estándar agentskills.io)
 ├── cron/jobs.json              # tareas programadas (se instalan pausadas)
 ├── plugins/hestia_guard/       # plugin de seguridad (confirmaciones + auditoría)
-├── plugins/hestia_lectora/     # la actuadora pregunta a la lectora (ADR-0006)
+├── plugins/hestia_lectora/     # la actuadora pregunta a las lectoras (ADR-0006, ADR-0013)
 ├── docker-compose.yml          # stack con profiles: local, voice, home, workspace, remote
 ├── docker/                     # imagen hestia-agent, hestia-init y el sshd del sandbox (ADR-0010)
 ├── compose.gpu.yaml            # override para GPU NVIDIA
 ├── .env.example                # todas las variables documentadas (sin secretos)
 ├── config/
 │   ├── litellm/                # router de modelos
+│   ├── lectora/                # lectora web (ADR-0012)
+│   ├── lectora-personal/       # lectora personal: Google, GitHub y n8n (ADR-0013)
+│   ├── mcp-salida/             # su única salida, hacia GitHub y n8n
+│   ├── google-workspace/       # la puerta con clave del MCP de Google
 │   └── homeassistant/          # scripts con confirmación, guía de exposición
 ├── voice/                      # firmware ESPHome de satélites + wake word "Hey Hestia"
 ├── scripts/doctor.sh           # diagnóstico

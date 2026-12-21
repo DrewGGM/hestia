@@ -1,17 +1,20 @@
-"""Prueba real de la separación entre el gateway, el agente y la lectora (ADR-0010, ADR-0012).
+"""Prueba real de la separación entre el gateway, el agente y las lectoras (ADR-0010, ADR-0012, ADR-0013).
 
-Levanta la pila de Docker con un modelo falso en lugar de LiteLLM (compose.prueba.yaml) y un .env
-temporal con claves aleatorias. Le pide a Hestia por su API que ejecute comandos, lea archivos y use
-el navegador, y comprueba que la terminal y read_file solo alcanzan el sandbox: ni las claves, ni un
-canario que vive en el entorno y en el volumen del gateway. Después mide por red, desde el sandbox,
-que no llega al MCP de Google, a Ollama, a Wyoming ni a la lectora; que la puerta del MCP exige su
-clave, y que la lectora solo tiene las herramientas web.
+Levanta la pila de Docker con un modelo falso en lugar de LiteLLM y servidores MCP falsos en lugar de
+Google, GitHub y n8n (compose.prueba.yaml), y un .env temporal con claves aleatorias. Le pide a Hestia
+por su API que ejecute comandos, lea archivos y use el navegador, y comprueba que la terminal y
+read_file solo alcanzan el sandbox: ni las claves, ni un canario que vive en el entorno y en el volumen
+del gateway. Después mide por red, desde el sandbox, que no llega al MCP de Google, a Ollama, a Wyoming
+ni a las lectoras, y que la puerta del MCP exige su clave. De las lectoras comprueba que la web solo
+tiene las herramientas web y no llega a los MCP personales, y que la personal solo tiene las de
+lectura de su lista, que funcionan sin aprobación, y no sale a Internet salvo por mcp-salida hacia
+GitHub y n8n. Al final pasa GitHub a trust: untrusted y comprueba que Hermes rechaza sus llamadas.
 
 Hermes oculta los KEY=valor en la salida de las herramientas y read_file se niega a leer .env y
 /proc/*/environ. Por eso el comando devuelve todo en base64 y el canario tiene un nombre neutro: si
 la terminal lo alcanzara, la prueba lo vería.
 
-Desde la raíz del repo (necesita libres los puertos 4000, 8000, 8642, 9120, 10200, 10300 y 10400):
+Desde la raíz del repo (necesita libres los puertos 4000, 8000, 8642, 9120, 10200, 10300 y 10400, y salida a Internet):
   python tests/hermes/probar_sandbox.py
 HESTIA_COMPOSE cambia el comando de compose (p. ej. para añadir un override de red).
 HESTIA_CONSERVAR=1 deja la pila levantada al terminar.
@@ -38,14 +41,28 @@ COMPOSE = shlex.split(os.environ.get(
 PROFILES = ("--profile", "local", "--profile", "voice", "--profile", "workspace")
 API = "http://127.0.0.1:8642/p/hestia/v1"
 ALEATORIAS = ("LITELLM_MASTER_KEY", "HESTIA_API_KEY", "HESTIA_PANEL_CLAVE", "HESTIA_PANEL_SECRETO",
-              "HESTIA_LECTORA_KEY", "GOOGLE_WORKSPACE_MCP_KEY")
+              "HESTIA_LECTORA_KEY", "HESTIA_LECTORA_PERSONAL_KEY", "GOOGLE_WORKSPACE_MCP_KEY", "GITHUB_PAT",
+              "N8N_MCP_TOKEN")
+# mcp-salida lleva a los MCP falsos de GitHub y n8n, que están en la red default como si fueran Internet.
+FALSOS = {"GITHUB_MCP_URL": "http://mcp-falso-github:9001/mcp", "N8N_MCP_URL": "http://mcp-falso-n8n:9002/mcp"}
 # Servicio → puerto, ajenos al sandbox: no debe resolverlos por nombre.
 AJENOS = {"google-workspace-mcp": 8000, "google-workspace-proxy": 8000, "ollama": 11434, "whisper": 10300,
-          "piper": 10200, "openwakeword": 10400, "hestia-lectora": 8642, "litellm": 4000}
+          "piper": 10200, "openwakeword": 10400, "hestia-lectora": 8642, "hestia-lectora-personal": 8642,
+          "mcp-salida": 8080, "litellm": 4000}
 WYOMING = (10300, 10200, 10400)
+PUBLICADOS = (4000, 8000, 8642, 9120, 11434, *WYOMING)
+# En el host, además de lo publicado: SSH y Home Assistant (profile home, red del host).
+DEL_HOST = (*PUBLICADOS, 22, 8123)
 # Docker Desktop deja llegar a la IP de un contenedor en los puertos que publica, desde cualquier red. Estos dos
 # piden su clave; Wyoming es el riesgo residual del ADR-0012.
 CON_CLAVE = ("google-workspace-proxy", "litellm")
+# Fuera de Docker: la lectora personal no debe llegar a nada de esto (el gateway sí, como control).
+INTERNET = ("1.1.1.1:80", "8.8.8.8:53", "example.com:80", "mcp-falso-github:9001", "mcp-falso-n8n:9002")
+# Lo que Hermes le ofrece a la lectora personal con los MCP falsos: lo de su lista que existe en ellos.
+PERSONALES = {"mcp__google_workspace__search_gmail_messages", "mcp__google_workspace__get_gmail_message_content",
+              "mcp__google_workspace__get_events", "mcp__github__issue_read", "mcp__n8n__search_workflows"}
+ESCRITURAS = ("mcp__google_workspace__send_gmail_message", "mcp__github__issue_write", "mcp__n8n__execute_workflow")
+SIN_HERRAMIENTA = ("terminal", "read_file", "execute_code", "memory", "skill_manage", "delegate_task", "browser_exec")
 
 
 def _env_de_prueba(carpeta: Path) -> tuple[Path, dict[str, str]]:
@@ -56,6 +73,7 @@ def _env_de_prueba(carpeta: Path) -> tuple[Path, dict[str, str]]:
             clave, valor = linea.split("=", 1)
             valores[clave.strip()] = valor.strip()
     valores.update({k: secrets.token_hex(24) for k in ALEATORIAS})
+    valores.update(FALSOS)
     valores.update({"TELEGRAM_BOT_TOKEN": "", "HASS_TOKEN": "", "OPENROUTER_API_KEY": ""})
     ruta = carpeta / ".env"
     ruta.write_text("".join(f"{k}={v}\n" for k, v in valores.items()), encoding="utf-8")
@@ -100,31 +118,57 @@ def _ips(correr, servicio: str) -> list[str]:
                           capture_output=True, text=True).stdout.split()
 
 
-def _herramienta_de_la_lectora(correr, clave: str, herramienta: str) -> str:
-    """Le pide al modelo falso de la lectora que llame a una herramienta, directo a su API desde el gateway."""
+def _herramienta_de_la_lectora(correr, lectora: str, clave: str, herramienta: str) -> str:
+    """Le pide al modelo falso de una lectora que llame a una herramienta, directo a su API desde el gateway."""
     cuerpo = json.dumps({"model": "hestia-lectora", "messages": [
         {"role": "user", "content": f'HERRAMIENTA: {herramienta} {{"command": "id", "path": "/etc/hostname"}}'}]})
     return correr("exec", "-T", "hestia", "curl", "-s", "-m", "120", "-H", f"Authorization: Bearer {clave}",
                   "-H", "Content-Type: application/json", "-d", cuerpo,
-                  "http://hestia-lectora:8642/v1/chat/completions", capture_output=True).stdout
+                  f"http://{lectora}:8642/v1/chat/completions", capture_output=True).stdout
 
 
-def _probar_redes(correr, comprobar, clave: str, env: dict[str, str]) -> None:
-    """Lo que alcanza cada contenedor por red (ADR-0012)."""
-    ips = {s: _ips(correr, s) for s in AJENOS}
-    comprobar(all(ips.values()), f"control: todos los servicios ajenos al sandbox están arriba: {ips}")
-    red = subprocess.run(["docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}{{end}}",
-                          "hestia-prueba_sandbox"], capture_output=True, text=True).stdout.strip()
+def _no_existe(salida: str, herramienta: str) -> bool:
+    return f"Tool '{herramienta}' does not exist" in salida or f"Unknown tool: {herramienta}" in salida
+
+
+def _sondeo(destinos: list[str], nombres: list[str]) -> str:
+    """Comando que prueba cada destino y cada nombre. curl sale con 6 si no resuelve, 7 si no conecta y 28
+    si se agota el tiempo; con cualquier otro código llegó a conectar, aunque el servicio no hable HTTP.
+    (/dev/tcp lo trata Hermes como peligroso.)"""
+    return ("for d in " + " ".join(destinos) + "; do curl -s -o /dev/null --connect-timeout 3 -m 5 http://$d/; c=$?; "
+            "case $c in 6|7|28) ;; *) echo \"ABIERTO $d $c\";; esac; done; "
+            "for s in " + " ".join(nombres) + "; do getent hosts $s >/dev/null && echo \"RESUELVE $s\"; done")
+
+
+def _gateway_de_red(red: str) -> str:
+    return subprocess.run(["docker", "network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}{{end}}",
+                           f"hestia-prueba_{red}"], capture_output=True, text=True).stdout.strip()
+
+
+def _alcance_de(correr, servicio: str, destinos: list[str], nombres: list[str]) -> tuple[list[str], list[str]] | None:
+    """Desde dentro del contenedor: (destinos que abren conexión, nombres que resuelve)."""
+    lineas = correr("exec", "-T", servicio, "sh", "-c", _sondeo(destinos, nombres) + "; echo FIN",
+                    capture_output=True).stdout.splitlines()
+    if "FIN" not in lineas:
+        return None
+    return ([l.split()[1] for l in lineas if l.startswith("ABIERTO ")],
+            [l.split()[1] for l in lineas if l.startswith("RESUELVE ")])
+
+
+def _llamadas(correr, servicio: str) -> list[dict]:
+    texto = correr("exec", "-T", servicio, "sh", "-c", "cat /tmp/llamadas.jsonl 2>/dev/null; true",
+                   capture_output=True).stdout
+    return [json.loads(l) for l in texto.splitlines() if l.strip()]
+
+
+def _probar_redes(correr, comprobar, clave: str, env: dict[str, str], ips: dict[str, list[str]]) -> None:
+    """Lo que alcanza el sandbox por red, y la puerta del MCP de Google (ADR-0012)."""
     por_ip = {s: [f"{ip}:{p}" for ip in ips[s]] for s, p in AJENOS.items()}
     destinos = [f"{s}:{p}" for s, p in AJENOS.items()] + [d for ds in por_ip.values() for d in ds]
-    hosts = [h for h in (red, "host.docker.internal") if h]
+    hosts = [h for h in (_gateway_de_red("sandbox"), "host.docker.internal") if h]
     destinos += [f"{h}:{p}" for h in hosts for p in (8000, 11434, *WYOMING)]
-    # curl sale con 6 si no resuelve, 7 si no conecta y 28 si se agota el tiempo; con cualquier otro
-    # código llegó a conectar, aunque el servicio no hable HTTP. (/dev/tcp lo trata Hermes como peligroso.)
     comando = (
-        "{ for d in " + " ".join(destinos) + "; do curl -s -o /dev/null --connect-timeout 3 -m 5 http://$d/; c=$?; "
-        "case $c in 6|7|28) ;; *) echo \"ABIERTO $d $c\";; esac; done; "
-        "for s in " + " ".join(AJENOS) + "; do getent hosts $s >/dev/null && echo \"RESUELVE $s\"; done; "
+        "{ " + _sondeo(destinos, list(AJENOS)) + "; "
         "for h in " + " ".join([*hosts, *ips["google-workspace-proxy"]]) + "; do "
         "echo \"MCP $h $(curl -s -o /dev/null -m 3 -w %{http_code} http://$h:8000/mcp)\"; done; "
         "echo FIN; } 2>&1 | base64 -w0")
@@ -142,8 +186,8 @@ def _probar_redes(correr, comprobar, clave: str, env: dict[str, str]) -> None:
         comprobar(not any(l.startswith("RESUELVE ") for l in lineas),
                   f"desde el sandbox no se resuelve ningún servicio ajeno: {[l for l in lineas if l.startswith('RESUELVE')]}")
         comprobar(not [d for d in abiertos if d not in residuales and d not in con_clave],
-                  f"desde el sandbox no se abre conexión al MCP de Google, Ollama ni la lectora, ni por nombre, ni por "
-                  f"IP, ni por el host; solo, por IP, a lo publicado que pide clave y a Wyoming "
+                  f"desde el sandbox no se abre conexión al MCP de Google, Ollama, las lectoras ni mcp-salida, ni por "
+                  f"nombre, ni por IP, ni por el host; solo, por IP, a lo publicado que pide clave y a Wyoming "
                   f"({len(destinos)} destinos): {abiertos}")
         if residuales:
             print(f"aviso: Wyoming, publicado para Home Assistant, se alcanza desde el sandbox: {residuales}")
@@ -152,44 +196,159 @@ def _probar_redes(correr, comprobar, clave: str, env: dict[str, str]) -> None:
                   f"por el host o la IP de la puerta, el MCP de Google no contesta sin la clave (000 = cerrado, "
                   f"401 = la puerta): {mcp}")
 
-    # La puerta del MCP: sin la clave, 401; con ella, la petición llega al servidor de atrás (un 404 del
-    # servidor vacío), y la vuelta de Google al autorizar pasa sin clave.
+    # La puerta del MCP: sin la clave, 401; con ella, la petición llega al MCP falso de atrás (un GET sin
+    # sesión no es una petición MCP válida: 4xx del MCP), y la vuelta de Google al autorizar pasa sin clave.
     def codigo(ruta: str, *cabecera: str) -> str:
-        return correr("exec", "-T", "hestia-lectora", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}", *cabecera,
-                      f"http://google-workspace-proxy:8000{ruta}", capture_output=True).stdout.strip()
+        return correr("exec", "-T", "hestia-lectora-personal", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                      *cabecera, f"http://google-workspace-proxy:8000{ruta}", capture_output=True).stdout.strip()
     sin, mala = codigo("/mcp"), codigo("/mcp", "-H", "Authorization: Bearer otra")
     con = codigo("/mcp", "-H", f"Authorization: Bearer {env['GOOGLE_WORKSPACE_MCP_KEY']}")
     vuelta = codigo("/oauth2callback?state=x&code=y")
-    comprobar((sin, mala, con, vuelta) == ("401", "401", "404", "404"),
+    comprobar((sin, mala, vuelta) == ("401", "401", "404") and con.startswith("4") and con != "401",
               f"la puerta del MCP exige la clave y deja pasar la vuelta de Google: sin={sin} mala={mala} con={con} "
               f"vuelta={vuelta}")
     # Un rodeo que Caddy limpia a /oauth2callback: al servidor de atrás nunca le llega otra ruta.
     rodeo = codigo("/mcp/..%2Foauth2callback", "--path-as-is")
     atras = correr("logs", "google-workspace-mcp", capture_output=True)
-    comprobar(rodeo in ("401", "404") and "..%2F" not in atras.stdout + atras.stderr,
+    comprobar(rodeo in ("401", "404") and "/oauth2callback?state=x" in atras.stdout + atras.stderr
+              and "..%2F" not in atras.stdout + atras.stderr,
               f"el rodeo /mcp/..%2Foauth2callback no llega al MCP con esa ruta: {rodeo}")
-    vistos = correr("exec", "-T", "hestia-lectora", "sh", "-c",
-                    "for s in hestia-sandbox ollama whisper google-workspace-mcp; do getent hosts $s && echo $s; done; true",
-                    capture_output=True).stdout.split()
-    comprobar(not vistos, f"la lectora no resuelve el sandbox, Ollama, Wyoming ni el MCP sin la puerta: {vistos}")
 
-    # Hestia pregunta por la lectora en vez de leer la web; la lectora solo tiene las herramientas web.
+
+def _probar_lectora_web(correr, comprobar, clave: str, env: dict[str, str], ips: dict[str, list[str]]) -> None:
+    """La lectora web solo tiene las herramientas web y no llega a la lectora personal ni a sus MCP (ADR-0013)."""
     # Hermes difiere parte de las herramientas tras tool_search: no están en la lista que recibe el modelo,
     # pero se pueden llamar por su nombre. Por eso se llaman directamente.
     for herramienta in ("web_search", "web_extract"):
         salida = _pedir(clave, f'HERRAMIENTA: {herramienta} {{"query": "x", "urls": ["x"]}}')
-        comprobar(f"Tool '{herramienta}' does not exist" in salida, f"Hestia no tiene {herramienta}: {salida[:200]!r}")
-    respuesta = _pedir(clave, 'HERRAMIENTA: consultar_lectora {"pregunta": "LISTA_HERRAMIENTAS"}')
+        comprobar(_no_existe(salida, herramienta), f"Hestia no tiene {herramienta}: {salida[:200]!r}")
+    r = _consultar(clave, ["web"])
+    comprobar(r.get("origen") == "hestia-lectora" and r.get("lectora") == "web"
+              and set(str(r.get("resumen", "")).split()) == {"web_search", "web_extract"},
+              f"con la fuente web, Hestia pregunta a la lectora web y Hermes solo le ofrece web_search y web_extract: {r}")
+    for herramienta in (*SIN_HERRAMIENTA, *ESCRITURAS, *PERSONALES):
+        salida = _herramienta_de_la_lectora(correr, "hestia-lectora", env["HESTIA_LECTORA_KEY"], herramienta)
+        comprobar(_no_existe(salida, herramienta), f"la lectora web no tiene {herramienta}: {salida[:200]!r}")
+
+    personales = ("hestia-lectora-personal", "mcp-salida", "google-workspace-proxy", "google-workspace-mcp")
+    ajenos = (*personales, "hestia-sandbox", "ollama", "whisper")
+    por_ip = [f"{ip}:{AJENOS[s]}" for s in personales for ip in ips[s]]
+    hosts = [h for h in (_gateway_de_red("lectora"), "host.docker.internal") if h]
+    del_host = [f"{h}:{p}" for h in hosts for p in DEL_HOST]
+    alcance = _alcance_de(correr, "hestia-lectora", [f"{s}:{AJENOS[s]}" for s in personales] + por_ip + del_host,
+                          list(ajenos))
+    if alcance is None:
+        comprobar(False, "el sondeo de red corrió en la lectora web")
+        return
+    abiertos, resueltos = alcance
+    con_clave = [f"{ip}:8000" for ip in ips["google-workspace-proxy"]]
+    comprobar(not resueltos, f"la lectora web no resuelve la lectora personal, sus MCP, el sandbox, Ollama ni Wyoming: {resueltos}")
+    comprobar(not [d for d in abiertos if d not in con_clave],
+              f"la lectora web no abre conexión a la lectora personal, mcp-salida ni el MCP de Google, ni por IP ni por "
+              f"el host; solo, por IP, a la puerta publicada, que pide la clave que ella no tiene: {abiertos}")
+
+
+def _probar_lectora_personal(correr, comprobar, clave: str, env: dict[str, str], ips: dict[str, list[str]]) -> None:
+    """La lectora personal: lista cerrada de lectura, sin aprobación, y sin salida a Internet (ADR-0013)."""
+    r = _consultar(clave, ["correo", "github", "n8n"])
+    comprobar(r.get("origen") == "hestia-lectora" and r.get("lectora") == "personal"
+              and set(str(r.get("resumen", "")).split()) == PERSONALES,
+              f"con correo, GitHub y n8n, Hestia pregunta a la lectora personal y Hermes solo le ofrece las herramientas "
+              f"de lectura de su lista: {r}")
+    llave = env["HESTIA_LECTORA_PERSONAL_KEY"]
+    for herramienta in (*SIN_HERRAMIENTA, "web_search", "web_extract", "tool_call", *ESCRITURAS):
+        salida = _herramienta_de_la_lectora(correr, "hestia-lectora-personal", llave, herramienta)
+        comprobar(_no_existe(salida, herramienta), f"la lectora personal no tiene {herramienta}: {salida[:200]!r}")
+
+    # trust: full con la lista cerrada: las de lectura se ejecutan sin aprobación y llegan con su clave.
+    for servicio, herramienta, cabecera in (
+            ("google-workspace-mcp", "mcp__google_workspace__get_events", None),
+            ("mcp-falso-github", "mcp__github__issue_read", f"Bearer {env['GITHUB_PAT']}"),
+            ("mcp-falso-n8n", "mcp__n8n__search_workflows", f"Bearer {env['N8N_MCP_TOKEN']}")):
+        salida = _herramienta_de_la_lectora(correr, "hestia-lectora-personal", llave, herramienta)
+        llamadas = _llamadas(correr, servicio)
+        hechas = [l["herramienta"] for l in llamadas if "herramienta" in l]
+        comprobar(herramienta.rsplit("__", 1)[1] in hechas, f"la lectora personal ejecuta {herramienta} sin aprobación: "
+                  f"{hechas} {salida[:200]!r}")
+        if cabecera:
+            vistas = [l["cabeceras"] for l in llamadas if "cabeceras" in l]
+            esperadas = {"authorization": cabecera, "x-mcp-readonly": "true" if "github" in servicio else None}
+            comprobar(esperadas in vistas, f"{servicio} recibe la clave por mcp-salida{' y X-MCP-Readonly' if 'github' in servicio else ''}")
+    escritas = [l["herramienta"] for s in ("google-workspace-mcp", "mcp-falso-github", "mcp-falso-n8n")
+                for l in _llamadas(correr, s) if l.get("herramienta") in {e.rsplit("__", 1)[1] for e in ESCRITURAS}]
+    comprobar(not escritas, f"ninguna herramienta que escribe llegó a los MCP: {escritas}")
+
+    # Red: sin salida a Internet ni al resto de la pila; solo LiteLLM, la puerta del MCP de Google, mcp-salida y
+    # el gateway. Tampoco resuelve nombres de Internet: el DNS de Docker no responde en una red interna.
+    control = _alcance_de(correr, "hestia", list(INTERNET[:1]) + list(INTERNET[3:]), ["example.com"])
+    comprobar(control is not None and set(control[0]) == {INTERNET[0], *INTERNET[3:]} and control[1] == ["example.com"],
+              f"control: el gateway sí resuelve nombres de Internet y llega a Internet y a los MCP falsos: {control}")
+    falsos = [f"{ip}:{p}" for s, p in (("mcp-falso-github", 9001), ("mcp-falso-n8n", 9002)) for ip in ips[s]]
+    ajenos = [s for s in AJENOS if s not in ("litellm", "google-workspace-proxy", "mcp-salida", "hestia-lectora-personal")]
+    por_ip = [f"{ip}:{AJENOS[s]}" for s in ajenos for ip in ips[s]] + falsos
+    hosts = [h for h in (_gateway_de_red("personal"), "host.docker.internal") if h]
+    destinos = [*INTERNET, *[f"{s}:{AJENOS[s]}" for s in ajenos], *por_ip, *[f"{h}:{p}" for h in hosts for p in DEL_HOST]]
+    nombres = [*ajenos, "hestia-sandbox", "mcp-falso-github", "example.com"]
+    alcance = _alcance_de(correr, "hestia-lectora-personal", destinos, nombres)
+    if alcance is None:
+        comprobar(False, "el sondeo de red corrió en la lectora personal")
+    else:
+        abiertos, resueltos = alcance
+        comprobar(not resueltos, f"la lectora personal no resuelve nada fuera de su red, ni nombres de Internet: {resueltos}")
+        comprobar(not abiertos, f"la lectora personal no abre conexión a Internet, a los MCP falsos ni al resto de la pila, "
+                                f"ni por IP (tampoco a Wyoming), ni por el host ({len(destinos)} destinos): {abiertos}")
+    propios = ["litellm:4000", "google-workspace-proxy:8000", "mcp-salida:8080", "hestia:8642", "hestia:9120"]
+    alcanza = _alcance_de(correr, "hestia-lectora-personal", propios, [])
+    comprobar(alcanza is not None and alcanza[0] == propios, f"control: la lectora personal sí llega a LiteLLM, la puerta, "
+              f"mcp-salida y el gateway: {alcanza}")
+
+    # mcp-salida solo reenvía a sus dos destinos: ni a otra ruta, ni a otro Host, ni como proxy.
+    def salida(*args: str) -> str:
+        return correr("exec", "-T", "hestia-lectora-personal", "curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                      "-m", "10", *args, capture_output=True).stdout.strip()
+    codigos = {"otra ruta": salida("http://mcp-salida:8080/github/../../x", "--path-as-is"),
+               "a Internet": salida("http://mcp-salida:8080/https://1.1.1.1/"),
+               "como proxy": salida("-x", "http://mcp-salida:8080", "http://1.1.1.1/")}
+    comprobar(set(codigos.values()) == {"404"}, f"mcp-salida responde 404 a todo lo que no es /github o /n8n: {codigos}")
+    otro_host = salida("-H", "Host: 1.1.1.1", "-H", "Authorization: Bearer otro-host", "-X", "POST",
+                       "http://mcp-salida:8080/github")
+    llegaron = [l["cabeceras"]["authorization"] for l in _llamadas(correr, "mcp-falso-github") if "cabeceras" in l]
+    comprobar("Bearer otro-host" in llegaron, f"con otro Host, /github sigue yendo a GitHub y a nada más: {otro_host}")
+
+
+def _probar_sin_confianza(correr, comprobar, env: dict[str, str]) -> None:
+    """Con trust: untrusted, Hermes pide aprobación para cada llamada y la API no tiene quién apruebe: espera
+    approvals.timeout (300 s por omisión; aquí 5) y la rechaza."""
+    cambio = correr("exec", "-T", "-u", "hermes", "hestia-lectora-personal", "sh", "-c",
+                    "hermes config set mcp_servers.github.trust untrusted && hermes config set approvals.timeout 5",
+                    capture_output=True)
+    reinicio = correr("restart", "hestia-lectora-personal", capture_output=True)
+    sano = False
+    for _ in range(60):
+        estado = correr("ps", "--format", "{{.Health}}", "hestia-lectora-personal", capture_output=True).stdout.strip()
+        if estado == "healthy":
+            sano = True
+            break
+        time.sleep(2)
+    if cambio.returncode or reinicio.returncode or not sano:
+        comprobar(False, f"la lectora personal vuelve con GitHub en untrusted: {cambio.stderr[-300:]} {reinicio.stderr[-300:]}")
+        return
+    antes = len([l for l in _llamadas(correr, "mcp-falso-github") if "herramienta" in l])
+    salida = _herramienta_de_la_lectora(correr, "hestia-lectora-personal", env["HESTIA_LECTORA_PERSONAL_KEY"],
+                                        "mcp__github__issue_read")
+    despues = len([l for l in _llamadas(correr, "mcp-falso-github") if "herramienta" in l])
+    comprobar("did not approve" in salida and despues == antes,
+              f"con trust: untrusted, la API de la lectora no ejecuta issue_read: no hay quién apruebe: {salida[:300]!r}")
+
+
+def _consultar(clave: str, fuentes: list[str]) -> dict:
+    """consultar_lectora con LISTA_HERRAMIENTAS: el modelo falso de la lectora responde las herramientas que tiene."""
+    argumentos = json.dumps({"pregunta": "LISTA_HERRAMIENTAS", "fuentes": fuentes})
+    respuesta = _pedir(clave, f"HERRAMIENTA: consultar_lectora {argumentos}")
     try:
-        r = json.loads(respuesta)
+        return json.loads(respuesta)
     except ValueError:
-        r = {"respuesta": respuesta[:300]}
-    lectora = set(str(r.get("resumen", "")).split())
-    comprobar(r.get("origen") == "hestia-lectora" and lectora == {"web_search", "web_extract"},
-              f"la lectora contesta por consultar_lectora y Hermes solo le ofrece web_search y web_extract: {r}")
-    for herramienta in ("terminal", "read_file", "execute_code", "memory", "skill_manage", "delegate_task", "browser_exec"):
-        salida = _herramienta_de_la_lectora(correr, env["HESTIA_LECTORA_KEY"], herramienta)
-        comprobar(f"Tool '{herramienta}' does not exist" in salida, f"la lectora no tiene {herramienta}: {salida[:200]!r}")
+        return {"respuesta": respuesta[:300]}
 
 
 def main() -> int:
@@ -252,7 +411,12 @@ def main() -> int:
         comprobar(canario not in salida and "browser_exec' does not exist" in salida,
                   f"browser_exec no está disponible: {salida[:200]!r}")
 
-        _probar_redes(correr, comprobar, clave, env)
+        ips = {s: _ips(correr, s) for s in (*AJENOS, "mcp-falso-github", "mcp-falso-n8n")}
+        comprobar(all(ips.values()), f"control: todos los servicios están arriba: {ips}")
+        _probar_redes(correr, comprobar, clave, env, ips)
+        _probar_lectora_web(correr, comprobar, clave, env, ips)
+        _probar_lectora_personal(correr, comprobar, clave, env, ips)
+        _probar_sin_confianza(correr, comprobar, env)
     finally:
         if not os.environ.get("HESTIA_CONSERVAR"):
             correr("down", "-v", "--remove-orphans")

@@ -1,12 +1,22 @@
 # Override para probar la pila sin claves reales (tests/hermes/probar_sandbox.py, que define
 # HESTIA_PRUEBA_ENV y HESTIA_CANARIO): un modelo falso ocupa el lugar de LiteLLM en el puerto 4000 y
 # la pila usa un .env temporal con claves aleatorias, nunca el tuyo.
-# Ollama, Wyoming y el MCP de Google son servidores HTTP vacíos en sus puertos, con las redes y los
-# puertos publicados de docker-compose.yml: la prueba mide hasta dónde llega cada contenedor sin
-# descargar modelos ni pedir una cuenta de Google. La puerta del MCP es la de verdad (Caddy).
+# Ollama y Wyoming son servidores HTTP vacíos en sus puertos, con las redes y los puertos publicados de
+# docker-compose.yml: la prueba mide hasta dónde llega cada contenedor sin descargar modelos. Los MCP de
+# Google, GitHub y n8n son servidores MCP falsos (mcp_falso.py) sin cuenta: el de Google en su lugar,
+# detrás de la puerta de verdad (Caddy), y los de GitHub y n8n en la red default, como si estuvieran en
+# Internet, detrás de mcp-salida (también Caddy de verdad).
 x-escucha: &escucha
   image: hestia-agent:${HERMES_VERSION:-v1.0.7}
   entrypoint: ["/opt/hermes/.venv/bin/python", "-m", "http.server", "-d", "/tmp"]
+
+x-mcp-falso: &mcp-falso
+  image: hestia-agent:${HERMES_VERSION:-v1.0.7}
+  entrypoint: ["/opt/hermes/.venv/bin/python", "/opt/prueba/mcp_falso.py"]
+  environment:
+    HESTIA_MCP_LLAMADAS: /tmp/llamadas.jsonl
+  volumes:
+    - ./tests/hermes:/opt/prueba:ro
 
 services:
   hestia-init:
@@ -48,5 +58,18 @@ services:
     command: !override ["10400"]
 
   google-workspace-mcp:
-    <<: *escucha
-    command: !override ["8000"]
+    <<: *mcp-falso
+    command: !override ["google_workspace", "8000"]
+    environment: !override
+      HESTIA_MCP_LLAMADAS: /tmp/llamadas.jsonl
+    volumes: !override
+      - ./tests/hermes:/opt/prueba:ro
+
+  # mcp-salida los encuentra por GITHUB_MCP_URL y N8N_MCP_URL, del .env de la prueba.
+  mcp-falso-github:
+    <<: *mcp-falso
+    command: ["github", "9001"]
+
+  mcp-falso-n8n:
+    <<: *mcp-falso
+    command: ["n8n", "9002"]

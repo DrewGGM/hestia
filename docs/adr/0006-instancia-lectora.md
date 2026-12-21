@@ -14,4 +14,4 @@ ADR-0004 separa dos instancias. La **lectora** lee lo que escribe cualquiera (co
 ## Consecuencias
 - ✅ Una inyección en un correo no puede llamar herramientas de la casa: la lectora no las tiene, y la actuadora recibe datos con forma fija y pide confirmación antes de actuar.
 - ⚠️ Un texto libre dentro de `resumen` o `detalle` todavía puede intentar convencer al modelo. Por eso se mantiene la contaminación de la sesión.
-- ✅ El contenedor `hestia-lectora`, la actuadora sin esos MCP ni las herramientas web, y `hestia_lectora` activo: [ADR-0012](0012-lectora-y-redes.md).
+- ✅ El contenedor `hestia-lectora`, la actuadora sin esos MCP ni las herramientas web, y `hestia_lectora` activo: [ADR-0012](0012-lectora-y-redes.md). Desde el [ADR-0013](0013-dos-lectoras.md) son dos lectoras: la web y la personal.

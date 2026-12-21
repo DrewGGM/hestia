@@ -46,10 +46,16 @@ env_requires:
     description: "Entidades que piden confirmación cada vez, separadas por comas: entity_id o nombre de Assist (ADR-0008)"
     required: false
   - name: HESTIA_LECTORA_URL
-    description: "URL base de la API compatible con OpenAI de la instancia lectora, sin /v1 (ADR-0006)"
+    description: "URL base de la API compatible con OpenAI de la lectora web, sin /v1 (ADR-0006)"
     required: false
   - name: HESTIA_LECTORA_KEY
-    description: "Clave de la API de la instancia lectora"
+    description: "Clave de la API de la lectora web"
+    required: false
+  - name: HESTIA_LECTORA_PERSONAL_URL
+    description: "URL base de la API de la lectora personal (Google, GitHub y n8n), sin /v1 (ADR-0013)"
+    required: false
+  - name: HESTIA_LECTORA_PERSONAL_KEY
+    description: "Clave de la API de la lectora personal"
     required: false
   - name: ELEVENLABS_API_KEY
     description: "Opcional: voz premium (la misma voz en ES y EN)"

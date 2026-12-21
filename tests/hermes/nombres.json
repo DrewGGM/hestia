@@ -3,7 +3,8 @@
     "herramientas": {
       "get_events": "mcp__google_workspace__get_events",
       "get_gmail_message_content": "mcp__google_workspace__get_gmail_message_content",
-      "search_gmail_messages": "mcp__google_workspace__search_gmail_messages"
+      "search_gmail_messages": "mcp__google_workspace__search_gmail_messages",
+      "send_gmail_message": "mcp__google_workspace__send_gmail_message"
     },
     "utilidades": [
       "mcp__google_workspace__get_prompt",

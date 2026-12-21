@@ -1,0 +1,125 @@
+# ─────────────────────────────────────────────────────────────
+# Hestia · Lectora personal (ADR-0013)
+# hestia-init la copia como /opt/data/config.yaml del servicio hestia-lectora-personal en cada
+# arranque, y enciende cada MCP si su credencial está en .env: edita este archivo, no el del volumen.
+# Las ${VAR} salen del entorno del servicio en docker-compose.yml.
+#
+# Lee tu correo, calendario, tareas y Drive, GitHub y n8n, y se los resume a Hestia (plugin
+# hestia_lectora). Solo tiene las herramientas de lectura que se listan abajo: nada que traiga o
+# mande a una URL cualquiera (ni web, ni terminal, ni archivos), y su red no sale a Internet.
+# ─────────────────────────────────────────────────────────────
+
+timezone: "America/Bogota"
+
+model:
+  default: hestia-smart
+  provider: custom
+  base_url: ${LITELLM_BASE_URL}
+  key_env: LITELLM_MASTER_KEY
+  context_length: 200000
+
+fallback_providers:
+  - provider: custom
+    model: hestia-backup
+    base_url: ${LITELLM_BASE_URL}
+    key_env: LITELLM_MASTER_KEY
+
+auxiliary:
+  title_generation:
+    base_url: ${LITELLM_BASE_URL}
+    api_key: ${LITELLM_MASTER_KEY}
+    model: hestia-fast
+    timeout: 60
+  compression:
+    base_url: ${LITELLM_BASE_URL}
+    api_key: ${LITELLM_MASTER_KEY}
+    model: hestia-fast
+    timeout: 120
+
+# Un correo no puede dejarle notas a la próxima conversación.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+
+curator:
+  enabled: false
+
+auth:
+  adopt_external_logins: false
+
+# Lista cerrada para su API: lo que no está aquí no existe para la lectora. Los nombres que no son
+# toolsets de Hermes son servidores MCP.
+platform_toolsets:
+  api_server: [google_workspace, github, n8n]
+
+agent:
+  # Por si una versión nueva de Hermes suma toolsets a la lista de arriba.
+  disabled_toolsets: [web, terminal, file, code_execution, browser, computer_use, delegation, cronjob,
+                      memory, skills, session_search, todo, clarify, kanban, tts, image_gen, video_gen,
+                      vision, video, connections]
+
+# Sin tool_search: Hermes le pasa al modelo cada herramienta de abajo, y nada más.
+tools:
+  tool_search:
+    enabled: "off"
+
+# trust: full deja a Hermes llamarlas sin pedir aprobación: con untrusted las pide para cada una, y la
+# API de la lectora no tiene quién apruebe. Por eso cada servidor registra solo las herramientas de
+# tools.include, todas de lectura; las de escribir no existen para la lectora. Sin resources ni prompts, y
+# sin sampling ni elicitation: el servidor no puede hacer que la lectora llame al modelo ni le pida datos.
+mcp_servers:
+  # Profile workspace; el MCP corre además en solo lectura (WORKSPACE_MCP_READ_ONLY).
+  google_workspace:
+    url: "${GOOGLE_WORKSPACE_MCP_URL}"
+    headers:
+      Authorization: "Bearer ${GOOGLE_WORKSPACE_MCP_KEY}"
+    enabled: false
+    trust: full
+    timeout: 120
+    tools:
+      include: [search_gmail_messages, get_gmail_message_content, get_gmail_messages_content_batch,
+                list_calendars, get_events, list_tasks, get_task, search_drive_files, get_drive_file_content]
+      resources: false
+      prompts: false
+    sampling:
+      enabled: false
+    elicitation:
+      enabled: false
+
+  # GitHub oficial (remoto) a través de mcp-salida, en solo lectura también del lado de GitHub.
+  github:
+    url: "http://mcp-salida:8080/github"
+    headers:
+      Authorization: "Bearer ${GITHUB_PAT}"
+      X-MCP-Readonly: "true"
+      X-MCP-Toolsets: "repos,issues,pull_requests,actions"
+    enabled: false
+    trust: full
+    tools:
+      include: [get_file_contents, list_commits, get_commit, search_code, search_repositories, list_branches,
+                list_tags, list_releases, get_latest_release, issue_read, list_issues, search_issues,
+                pull_request_read, list_pull_requests, search_pull_requests, actions_list, actions_get,
+                get_job_logs]
+      resources: false
+      prompts: false
+    sampling:
+      enabled: false
+    elicitation:
+      enabled: false
+
+  # MCP de instancia de n8n (n8n ≥ 2.34) a través de mcp-salida: buscar flujos y ver sus ejecuciones,
+  # sin ejecutarlos.
+  n8n:
+    url: "http://mcp-salida:8080/n8n"
+    headers:
+      Authorization: "Bearer ${N8N_MCP_TOKEN}"
+    enabled: false
+    trust: full
+    tools:
+      include: [search_workflows, get_workflow_details, list_executions, get_workflow_execution]
+      resources: false
+      prompts: false
+    sampling:
+      enabled: false
+    elicitation:
+      enabled: false

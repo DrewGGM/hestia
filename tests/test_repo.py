@@ -65,23 +65,47 @@ def test_distribucion_coherente():
     assert cfg["approvals"]["mode"] == "manual"
 
 
-def test_contenido_ajeno_solo_en_la_lectora():
-    """La actuadora no lee web, correo, GitHub ni n8n; la lectora no tiene terminal, archivos ni memoria (ADR-0012)."""
+def test_contenido_ajeno_solo_en_las_lectoras():
+    """La actuadora no lee web, correo, GitHub ni n8n; las lectoras no tienen terminal, archivos ni memoria, la
+    web no tiene datos personales y la personal no tiene web (ADR-0012, ADR-0013)."""
     actuadora = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     assert {"browser", "web"} <= set(actuadora["agent"]["disabled_toolsets"])
     assert set(actuadora["mcp_servers"]) == {"homeassistant"}
-    lectora = yaml.safe_load((ROOT / "config" / "lectora" / "config.yaml").read_text(encoding="utf-8"))
-    assert lectora["platform_toolsets"]["api_server"] == ["web", *lectora["mcp_servers"]]
-    assert {"terminal", "file", "code_execution", "memory", "skills", "delegation", "cronjob"} <= set(
-        lectora["agent"]["disabled_toolsets"])
-    assert lectora["memory"]["memory_enabled"] is False
-    assert all(m["trust"] == "untrusted" for m in lectora["mcp_servers"].values())
-    # Con la web en la misma lectora, un MCP personal activo podría filtrar el correo (ADR-0012).
-    assert not any(m["enabled"] for m in lectora["mcp_servers"].values())
+    web = yaml.safe_load((ROOT / "config" / "lectora" / "config.yaml").read_text(encoding="utf-8"))
+    personal = yaml.safe_load((ROOT / "config" / "lectora-personal" / "config.yaml").read_text(encoding="utf-8"))
+    for lectora in (web, personal):
+        assert {"terminal", "file", "code_execution", "memory", "skills", "delegation", "cronjob", "browser"} <= set(
+            lectora["agent"]["disabled_toolsets"])
+        assert lectora["memory"]["memory_enabled"] is False
+    assert web["platform_toolsets"]["api_server"] == ["web"] and "mcp_servers" not in web
+    assert personal["platform_toolsets"]["api_server"] == list(personal["mcp_servers"])
+    assert "web" in personal["agent"]["disabled_toolsets"]
+    assert personal["tools"]["tool_search"]["enabled"] == "off"
+    for nombre, mcp in personal["mcp_servers"].items():
+        # Apagados en el repo: hestia-init enciende los que tienen credencial. trust: full solo con la lista
+        # cerrada y revisada de abajo, sin resources, prompts, sampling ni elicitation.
+        assert mcp["enabled"] is False and mcp["trust"] == "full", nombre
+        assert mcp["tools"]["include"] == _LECTURA[nombre], f"{nombre}: revisa que cada herramienta nueva sea de lectura"
+        assert mcp["tools"]["resources"] is False and mcp["tools"]["prompts"] is False
+        assert mcp["sampling"] == {"enabled": False} and mcp["elicitation"] == {"enabled": False}
+
+
+# Herramientas de solo lectura revisadas una por una (ADR-0013): ninguna escribe, ni trae o manda a una URL.
+_LECTURA = {
+    "google_workspace": ["search_gmail_messages", "get_gmail_message_content", "get_gmail_messages_content_batch",
+                         "list_calendars", "get_events", "list_tasks", "get_task", "search_drive_files",
+                         "get_drive_file_content"],
+    "github": ["get_file_contents", "list_commits", "get_commit", "search_code", "search_repositories", "list_branches",
+               "list_tags", "list_releases", "get_latest_release", "issue_read", "list_issues", "search_issues",
+               "pull_request_read", "list_pull_requests", "search_pull_requests", "actions_list", "actions_get",
+               "get_job_logs"],
+    "n8n": ["search_workflows", "get_workflow_details", "list_executions", "get_workflow_execution"],
+}
 
 
 def test_compose_puertos_y_redes():
-    """Solo publica lo que se usa desde fuera de Docker, en 127.0.0.1; Wyoming, donde diga HESTIA_VOZ_IP (ADR-0012)."""
+    """Solo publica lo que se usa desde fuera de Docker, en 127.0.0.1; Wyoming, donde diga HESTIA_VOZ_IP (ADR-0012).
+    La lectora personal solo está en una red sin salida, y la web no comparte red con ella ni con sus MCP (ADR-0013)."""
     compose = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
     servicios = compose["services"]
     publican = {n for n, s in servicios.items() if s.get("ports")}
@@ -92,7 +116,16 @@ def test_compose_puertos_y_redes():
             assert str(port).startswith(prefijo), f"{name} publica {port}"
     assert servicios["hestia-sandbox"]["networks"] == ["sandbox"]
     assert servicios["hestia-lectora"]["networks"] == ["lectora"]
+    assert servicios["hestia-lectora-personal"]["networks"] == ["personal"]
+    assert compose["networks"]["personal"] == {"internal": True}
     assert servicios["google-workspace-mcp"]["networks"] == ["google"]
+    en_personal = {n for n, s in servicios.items() if "personal" in s.get("networks", [])}
+    assert en_personal == {"hestia", "hestia-lectora-personal", "litellm", "google-workspace-proxy", "mcp-salida"}
+    en_lectora = {n for n, s in servicios.items() if "lectora" in s.get("networks", [])}
+    assert en_lectora == {"hestia", "hestia-lectora", "litellm"}
+    # La lectora web no recibe ninguna credencial de los MCP personales.
+    assert not {"GOOGLE_WORKSPACE_MCP_KEY", "GOOGLE_WORKSPACE_MCP_URL", "GITHUB_PAT", "N8N_MCP_URL", "N8N_MCP_TOKEN"} & set(
+        servicios["hestia-lectora"]["environment"])
 
 
 def test_env_example_sin_secretos():

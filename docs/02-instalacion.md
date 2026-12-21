@@ -21,7 +21,7 @@ Hay dos formas de instalar Hestia y se pueden combinar:
 git clone https://github.com/DrewGGM/hestia.git
 cd hestia
 cp .env.example .env
-# Edita .env: OPENROUTER_API_KEY, LITELLM_MASTER_KEY, HESTIA_API_KEY, HESTIA_LECTORA_KEY, HESTIA_PANEL_*, TELEGRAM_*
+# Edita .env: OPENROUTER_API_KEY, LITELLM_MASTER_KEY, HESTIA_API_KEY, HESTIA_LECTORA_KEY, HESTIA_LECTORA_PERSONAL_KEY, HESTIA_PANEL_*, TELEGRAM_*
 ```
 
 Elige los profiles según tu caso:
@@ -45,7 +45,7 @@ Qué pasa al arrancar:
 1. `hestia-init` instala la distribución (este repo) como perfil `hestia` dentro del volumen de Hermes e instala el plugin `homeassistant`.
 2. `litellm` levanta el router de modelos en `:4000`.
 3. `hestia-sandbox` levanta el contenedor donde corren la terminal y los archivos del agente, con `/workspace`. El gateway entra por SSH con una llave que genera `hestia-init` ([ADR-0010](adr/0010-gateway-separado-del-agente.md)).
-4. `hestia-lectora` arranca la instancia lectora: otro gateway de Hermes, sin terminal ni casa, que lee web, correo, calendario, GitHub y n8n y le contesta a Hestia con un resumen ([ADR-0012](adr/0012-lectora-y-redes.md)). Su configuración es `config/lectora/config.yaml`.
+4. `hestia-lectora` y `hestia-lectora-personal` arrancan las dos lectoras: otros gateways de Hermes, sin terminal ni casa, que le contestan a Hestia con un resumen. La web lee páginas ([ADR-0012](adr/0012-lectora-y-redes.md), `config/lectora/config.yaml`); la personal, el correo, el calendario, las tareas, Drive, GitHub y n8n, solo con herramientas de lectura y sin salida a Internet salvo `mcp-salida` hacia GitHub y n8n ([ADR-0013](adr/0013-dos-lectoras.md), `config/lectora-personal/config.yaml`).
 5. `hestia` arranca el gateway de Hermes, que atiende el perfil `hestia`: Telegram, cron, eventos de HA, la API en `:8642/p/hestia/v1` y la Webapp en `:9120` (usuario y contraseña de `HESTIA_PANEL_*`).
 
 `hestia-init` copia al perfil `hestia` las claves de tu `.env` que usa el agente: edita siempre el `.env` del repo y luego `docker compose up -d --force-recreate hestia-init hestia` (ADR-0007).

@@ -12,7 +12,7 @@ metadata:
 La lista de negocios, repos, URLs y workflows vive en **`USER.md`** (sección *Negocios*), no aquí.
 
 ## Chequeos
-GitHub, n8n y los sitios los lee la instancia lectora: pregúntale con `consultar_lectora` (`fuentes: ["github", "n8n", "web"]`).
+GitHub, n8n y los sitios los leen las lectoras: pregúntales con `consultar_lectora` en dos llamadas, una con `fuentes: ["github", "n8n"]` y otra con `fuentes: ["web"]` para los sitios. La de la web lleva solo las URLs públicas, sin nada de lo que respondió la primera.
 
 Si la lectora responde que no tiene acceso a una fuente, díselo al usuario: no completes con suposiciones.
 

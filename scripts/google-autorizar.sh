@@ -1,7 +1,7 @@
 #!/bin/sh
 # Hestia · autoriza tu cuenta de Google en el MCP de Workspace (ADR-0012).
 # Con la pila arriba y el profile workspace:  ./scripts/google-autorizar.sh
-# Desde la lectora, a través de la puerta del MCP y con su clave, lista tus calendarios. Sin cuenta
+# Desde la lectora personal, a través de la puerta del MCP y con su clave, lista tus calendarios. Sin cuenta
 # autorizada, el MCP contesta con la URL de Google: ábrela en el navegador de este equipo (Google vuelve
 # a http://localhost:8000/oauth2callback) y corre el script otra vez para comprobarlo. En solo lectura el
 # MCP no ofrece start_google_auth, y la lectora no puede mostrarte la URL: hestia_lectora quita los enlaces.
@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.." || exit 1
 correo=$(sed -n 's/^USER_GOOGLE_EMAIL=//p' .env | tail -n 1 | tr -d "\r\"'")
 [ -n "$correo" ] || { echo "Define USER_GOOGLE_EMAIL en .env"; exit 1; }
 
-docker compose exec -T hestia-lectora /opt/hermes/.venv/bin/python - "$correo" <<'EOF'
+docker compose exec -T hestia-lectora-personal /opt/hermes/.venv/bin/python - "$correo" <<'EOF'
 import asyncio
 import os
 import sys
