@@ -14,16 +14,13 @@ Comando:
 from __future__ import annotations
 
 import logging
-import threading
 from pathlib import Path
 from typing import Any, Optional
 
-from .guard import MAX_CONVERSACIONES, Guard, Policy, extraer_accion, hermes_home
+from .guard import Guard, Policy, extraer_accion, hermes_home
 
 log = logging.getLogger("hestia_guard")
 _guard: Optional[Guard] = None
-_conversaciones: dict[str, str] = {}  # session_id → conversación, para /guard
-_lock = threading.Lock()
 
 
 def _lista_del_dueno(variable: str) -> Optional[set[str]]:
@@ -45,18 +42,6 @@ def _sensibles_del_dueno() -> Optional[set[str]]:
     return _lista_del_dueno("HESTIA_GUARD_SENSIBLES")
 
 
-def _conversacion(conversation_id: Optional[str], session_id: Optional[str]) -> Optional[str]:
-    # conversation_id sobrevive a la compresión y lo comparten los subagentes; session_id no.
-    conversacion = conversation_id or session_id
-    if session_id and conversacion:
-        with _lock:
-            _conversaciones.pop(session_id, None)  # al final: la más reciente
-            _conversaciones[session_id] = conversacion
-            while len(_conversaciones) > MAX_CONVERSACIONES:
-                _conversaciones.pop(next(iter(_conversaciones)))
-    return conversacion
-
-
 def _argumentos(tool_name: str, args: Any) -> dict[str, Any]:
     """Los argumentos como los recibirá la herramienta: Hermes convierte después "[\"web\"]" en ["web"]."""
     if not isinstance(args, dict):
@@ -76,7 +61,7 @@ def _on_pre_tool_call(tool_name: str = "", args: Any = None, session_id: Optiona
                       **_: Any) -> Optional[dict[str, str]]:
     if _guard is None:
         return None
-    conversacion = _conversacion(conversation_id, session_id)
+    conversacion = _guard.conversacion(session_id, conversation_id)
     args = _argumentos(tool_name, args)
     _guard.tocar(conversacion)
     directiva = _guard.decidir(tool_name, args, conversacion, turn_id)
@@ -90,7 +75,7 @@ def _on_post_tool_call(tool_name: str = "", args: Any = None, session_id: Option
                        status: Optional[str] = None, conversation_id: Optional[str] = None, **_: Any) -> None:
     if _guard is None:
         return
-    conversacion = _conversacion(conversation_id, session_id)
+    conversacion = _guard.conversacion(session_id, conversation_id)
     args = _argumentos(tool_name, args)
     _guard.marcar(tool_name, args, conversacion)
     agente = _guard.delegacion(tool_name, args)
@@ -109,8 +94,7 @@ def _cmd_guard(raw_args: str = "", session_id: Optional[str] = None, **_: Any) -
         return "hestia_guard no está inicializado."
     if not session_id:
         return "🛡️ No sé de qué conversación es este comando."
-    with _lock:
-        conversacion = _conversaciones.get(session_id)
+    conversacion = _guard.conversacion_de(session_id)
     if conversacion is None:
         return ("🛡️ Todavía no conozco esta conversación (aún no usó ninguna herramienta, o se comprimió hace "
                 "poco). Las marcas que tenga siguen; vuelve a probar después de su próxima acción.")

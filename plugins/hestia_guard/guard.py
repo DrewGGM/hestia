@@ -314,6 +314,7 @@ class Guard:
         # conversación → herramienta que trajo contenido ajeno / datos personales, de la menos a la más usada
         self._tainted: OrderedDict[str, str] = OrderedDict()
         self._personal: OrderedDict[str, str] = OrderedDict()
+        self._sesiones: OrderedDict[str, str] = OrderedDict()  # session_id → conversación en que se vio por última vez
         self._lock = threading.Lock()
 
     # ── marcas ─────────────────────────────────────────────────
@@ -333,6 +334,32 @@ class Guard:
     def contaminar(self, conversacion: Optional[str], origen: str) -> None:
         with self._lock:
             _recordar(self._tainted, _clave(conversacion), origen)
+
+    def conversacion(self, session_id: Optional[str], conversation_id: Optional[str]) -> Optional[str]:
+        """La conversación de una llamada: conversation_id, que sobrevive a la compresión y comparten los
+        subagentes, o session_id si falta.
+
+        Si la sesión ya se vio en otra conversación, la nueva hereda sus marcas: Hermes puede seguir por la API
+        en una sesión que antes trabajó con la conversación de otra (la de un subagente que terminó en segundo
+        plano), y esa sesión ya leyó lo que leyó.
+        """
+        conversacion = conversation_id or session_id
+        if not (session_id and conversacion):
+            return conversacion
+        with self._lock:
+            anterior = self._sesiones.pop(session_id, None)
+            self._sesiones[session_id] = conversacion
+            while len(self._sesiones) > MAX_CONVERSACIONES:
+                self._sesiones.popitem(last=False)
+            if anterior and anterior != conversacion:
+                for marcas in (self._tainted, self._personal):
+                    if anterior in marcas:
+                        _recordar(marcas, conversacion, marcas[anterior])
+        return conversacion
+
+    def conversacion_de(self, session_id: str) -> Optional[str]:
+        with self._lock:
+            return self._sesiones.get(session_id)
 
     def tocar(self, conversacion: Optional[str]) -> None:
         """La conversación se está usando: es la última que se olvidaría."""

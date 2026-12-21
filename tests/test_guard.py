@@ -656,3 +656,15 @@ def test_el_comando_guard_actua_sobre_su_conversacion(tmp_path, monkeypatch):
     assert plugin._guard.contaminada("c-chat") is None
     assert "No sé" in plugin._cmd_guard("limpiar")
     assert "no conozco" in plugin._cmd_guard("limpiar", session_id="otra")
+
+
+def test_una_sesion_que_cambia_de_conversacion_lleva_sus_marcas(g):
+    # El subagente trabaja en su sesión con la conversación de quien lo lanzó; si la API sigue luego en esa
+    # sesión con otra conversación, las marcas van con ella.
+    assert g.conversacion("hijo", "padre") == "padre"
+    g.marcar("consultar_lectora", {"fuentes": ["correo"]}, "padre")
+    assert g.conversacion("hijo", "otra") == "otra"
+    assert g.personal("otra") == "consultar_lectora" and g.contaminada("otra") == "consultar_lectora"
+    assert g.decidir("terminal", {"command": "ls"}, "otra")["action"] == "approve"
+    assert g.conversacion(None, None) is None and g.conversacion("s", None) == "s"
+
