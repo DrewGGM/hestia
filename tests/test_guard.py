@@ -668,3 +668,27 @@ def test_una_sesion_que_cambia_de_conversacion_lleva_sus_marcas(g):
     assert g.decidir("terminal", {"command": "ls"}, "otra")["action"] == "approve"
     assert g.conversacion(None, None) is None and g.conversacion("s", None) == "s"
 
+
+def test_las_marcas_sobreviven_a_un_guardian_nuevo(tmp_path):
+    # Hermes vuelve a registrar los plugins (y el gateway se reinicia): el guardián nuevo lee las marcas del disco.
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    marcas = tmp_path / "hestia_guard" / "marcas.json"
+    viejo = guard.Guard(policy, marcas_path=marcas)
+    viejo.conversacion("s1", "c1")
+    viejo.marcar("consultar_lectora", {"fuentes": ["correo"]}, "c1")
+    nuevo = guard.Guard(policy, marcas_path=marcas)
+    assert nuevo.personal("c1") == "consultar_lectora" and nuevo.contaminada("c1") == "consultar_lectora"
+    assert nuevo.conversacion_de("s1") == "c1"
+    assert nuevo.decidir("consultar_lectora", {"pregunta": "x", "fuentes": ["web"]}, "c1")["action"] == "approve"
+    marcas.write_text("no es json", encoding="utf-8")
+    assert guard.Guard(policy, marcas_path=marcas).personal("c1") is None
+
+
+def test_dos_guardianes_con_el_mismo_archivo_comparten_las_marcas(tmp_path):
+    policy = guard.Policy.load(ROOT / "plugins" / "hestia_guard" / "policy.yaml")
+    marcas = tmp_path / "marcas.json"
+    uno, otro = guard.Guard(policy, marcas_path=marcas), guard.Guard(policy, marcas_path=marcas)
+    assert otro.personal("c1") is None
+    uno.marcar("consultar_lectora", {"fuentes": ["correo"]}, "c1")
+    assert otro.personal("c1") == "consultar_lectora"
+

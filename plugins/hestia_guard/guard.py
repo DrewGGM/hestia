@@ -265,11 +265,14 @@ def _clave(conversacion: Optional[str]) -> str:
 MAX_CONVERSACIONES = 5000
 
 
-def _recordar(marcas: "OrderedDict[str, str]", clave: str, origen: str) -> None:
+def _recordar(marcas: "OrderedDict[str, str]", clave: str, origen: str) -> bool:
+    """Guarda la marca si la conversación no tenía una. True si es nueva."""
+    nueva = clave not in marcas
     marcas.setdefault(clave, origen)
     marcas.move_to_end(clave)
     while len(marcas) > MAX_CONVERSACIONES:
         marcas.popitem(last=False)
+    return nueva
 
 
 def _lleva_imagenes(args: dict[str, Any]) -> bool:
@@ -304,9 +307,13 @@ class Guard:
 
     def __init__(self, policy: Policy, audit_path: Optional[Path] = None,
                  permitidas: Callable[[], set[str]] = set,
-                 sensibles_del_dueno: Callable[[], Optional[set[str]]] = set):
+                 sensibles_del_dueno: Callable[[], Optional[set[str]]] = set,
+                 marcas_path: Optional[Path] = None):
         self.policy = policy
         self.audit_path = audit_path
+        # Las marcas se guardan en disco: Hermes vuelve a registrar los plugins (hermes plugins install, el
+        # panel) y el gateway se reinicia, y en los dos casos el guardián empieza de cero.
+        self.marcas_path = marcas_path
         # Listas del dueño (HESTIA_GUARD_PERMITIDAS y HESTIA_GUARD_SENSIBLES), leídas en cada llamada.
         # Si la de sensibles no se puede leer (None), todo lo físico es sensible.
         self.permitidas = permitidas
@@ -316,6 +323,7 @@ class Guard:
         self._personal: OrderedDict[str, str] = OrderedDict()
         self._sesiones: OrderedDict[str, str] = OrderedDict()  # session_id → conversación en que se vio por última vez
         self._lock = threading.Lock()
+        self._leido: Optional[int] = None  # mtime del archivo de marcas la última vez que se leyó
 
     # ── marcas ─────────────────────────────────────────────────
     def es_personal(self, tool_name: str, args: dict[str, Any]) -> bool:
@@ -329,11 +337,15 @@ class Guard:
             self.contaminar(conversacion, tool_name)
         if self.es_personal(tool_name, args):
             with self._lock:
-                _recordar(self._personal, _clave(conversacion), tool_name)
+                self._sincronizar()
+                if _recordar(self._personal, _clave(conversacion), tool_name):
+                    self._guardar()
 
     def contaminar(self, conversacion: Optional[str], origen: str) -> None:
         with self._lock:
-            _recordar(self._tainted, _clave(conversacion), origen)
+            self._sincronizar()
+            if _recordar(self._tainted, _clave(conversacion), origen):
+                self._guardar()
 
     def conversacion(self, session_id: Optional[str], conversation_id: Optional[str]) -> Optional[str]:
         """La conversación de una llamada: conversation_id, que sobrevive a la compresión y comparten los
@@ -347,40 +359,50 @@ class Guard:
         if not (session_id and conversacion):
             return conversacion
         with self._lock:
+            self._sincronizar()
             anterior = self._sesiones.pop(session_id, None)
             self._sesiones[session_id] = conversacion
             while len(self._sesiones) > MAX_CONVERSACIONES:
                 self._sesiones.popitem(last=False)
-            if anterior and anterior != conversacion:
-                for marcas in (self._tainted, self._personal):
-                    if anterior in marcas:
-                        _recordar(marcas, conversacion, marcas[anterior])
+            heredadas = [_recordar(marcas, conversacion, marcas[anterior]) for marcas in (self._tainted, self._personal)
+                         if anterior and anterior != conversacion and anterior in marcas]
+            if anterior != conversacion or any(heredadas):
+                self._guardar()
         return conversacion
 
     def conversacion_de(self, session_id: str) -> Optional[str]:
         with self._lock:
+            self._sincronizar()
             return self._sesiones.get(session_id)
 
     def tocar(self, conversacion: Optional[str]) -> None:
         """La conversación se está usando: es la última que se olvidaría."""
         clave = _clave(conversacion)
         with self._lock:
+            self._sincronizar()
             for marcas in (self._tainted, self._personal):
                 if clave in marcas:
                     marcas.move_to_end(clave)
 
     def contaminada(self, conversacion: Optional[str]) -> Optional[str]:
         with self._lock:
+            self._sincronizar()
             return self._tainted.get(_clave(conversacion))
 
     def personal(self, conversacion: Optional[str]) -> Optional[str]:
         with self._lock:
+            self._sincronizar()
             return self._personal.get(_clave(conversacion))
 
     def limpiar(self, conversacion: Optional[str]) -> None:
-        """Quita la marca de contenido ajeno. La de datos personales sigue: los datos siguen en la conversación."""
+        """Quita la marca de contenido ajeno. La de datos personales sigue: los datos siguen en la conversación.
+
+        Otro guardián que ya la tenga la conserva hasta reiniciarse: sincronizar solo suma.
+        """
         with self._lock:
+            self._sincronizar()
             self._tainted.pop(_clave(conversacion), None)
+            self._guardar()
 
     # ── decisión ───────────────────────────────────────────────
     def es_fisica(self, tool_name: str) -> bool:
@@ -608,13 +630,55 @@ class Guard:
             }
         return None
 
+    # ── persistencia ───────────────────────────────────────────
+    def _sincronizar(self) -> None:
+        """Suma las marcas del archivo si cambió desde la última lectura (con el lock tomado).
+
+        Solo suma: una marca no se pierde porque otro guardián no la tenga. Las sesiones del archivo no pisan
+        las de memoria.
+        """
+        if not self.marcas_path:
+            return
+        try:
+            mtime = self.marcas_path.stat().st_mtime_ns
+            if mtime == self._leido:
+                return
+            datos = json.loads(self.marcas_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return  # sin archivo: nada que sumar; ilegible: se rehace con las marcas de memoria
+        self._leido = mtime
+        for nombre, marcas in (("contenido_externo", self._tainted), ("datos_personales", self._personal),
+                               ("sesiones", self._sesiones)):
+            valor = datos.get(nombre) if isinstance(datos, dict) else None
+            if isinstance(valor, dict):
+                for clave, origen in valor.items():
+                    if isinstance(clave, str) and isinstance(origen, str) and clave not in marcas:
+                        marcas[clave] = origen
+                        marcas.move_to_end(clave, last=False)  # lo de otro, el primero en olvidarse
+
+    def _guardar(self) -> None:
+        """Escribe las marcas (con el lock tomado). Un fallo no tumba al agente: las marcas siguen en memoria."""
+        if not self.marcas_path:
+            return
+        datos = {"contenido_externo": self._tainted, "datos_personales": self._personal, "sesiones": self._sesiones}
+        temporal = self.marcas_path.with_name(self.marcas_path.name + ".nuevo")
+        try:
+            self.marcas_path.parent.mkdir(parents=True, exist_ok=True)
+            temporal.write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
+            os.chmod(temporal, 0o600)
+            os.replace(temporal, self.marcas_path)
+            self._leido = self.marcas_path.stat().st_mtime_ns
+        except OSError:
+            pass
+
     # ── auditoría ──────────────────────────────────────────────
     def auditar(self, evento: str, tool_name: str, accion: str, conversacion: Optional[str],
                 nivel: Optional[str] = None, origen: Optional[str] = None, **extra: Any) -> None:
         if not self.audit_path:
             return
         entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "evento": evento, "tool": tool_name,
-                 "accion": accion, "nivel": nivel, "conversacion": conversacion, "contaminada_por": origen, **extra}
+                 "accion": accion, "nivel": nivel, "conversacion": conversacion, "contaminada_por": origen,
+                 "pid": os.getpid(), "guardian": id(self), **extra}
         try:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.audit_path, "a", encoding="utf-8") as fh:

@@ -122,6 +122,7 @@ def register(ctx) -> None:
         log.error("hestia_guard: no pude leer %s (%s). Todo lo físico pedirá confirmación.", policy_path, exc)
         policy = Policy(herramientas_fisicas=["ha_call_service", "mcp__*"], sensibles=["*"])
     _guard = Guard(policy, audit_path=hermes_home() / "logs" / "hestia_audit.jsonl", permitidas=_permitidas,
+                   marcas_path=hermes_home() / "hestia_guard" / "marcas.json",
                    sensibles_del_dueno=_sensibles_del_dueno)
 
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
