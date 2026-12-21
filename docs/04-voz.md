@@ -58,7 +58,10 @@ Hestia expone una **API compatible con OpenAI** en `:8642` (el API server de Her
 
 HA guarda la conversación (5 minutos sin uso) y manda el historial completo en cada petición; Hermes la sigue como una sola sesión. Extended OpenAI Conversation (HACS) también sirve: para que no mande funciones hay que escribir `[]` en *Functions*, porque vacío vuelve a las de omisión.
 
-**Aprobaciones desde la voz:** una petición de voz llega por la API, que no tiene quién apruebe: lo que `hestia_guard` manda a confirmar (la cerradura, un enchufe, la terminal tras leer tu correo) espera `approvals.timeout` (300 s) y se deniega. Es intencional: nadie abre nada gritando cerca de un micrófono. Para esas acciones, pídeselas a Hestia por Telegram, donde Hermes te pregunta en el chat.
+#### Aprobaciones desde la voz
+Una petición de voz llega por la API, y Home Assistant no contesta aprobaciones: lo que `hestia_guard` manda a confirmar (la cerradura, un enchufe, la terminal tras leer tu correo, una luz en una conversación marcada) se **deniega**. Es intencional: nadie abre nada gritando cerca de un micrófono. Hestia te lo dice en una frase ("eso necesita tu confirmación, pídemelo por Telegram", `SOUL.md`), y por Telegram Hermes te pregunta en el chat. Qué marca una conversación y cómo empezar otra: [03-configuracion.md](03-configuracion.md#una-conversación-marcada-pide-aprobación-hasta-new).
+
+Si la petición llega sin stream, Hermes la deniega en el acto (la API sin nadie que apruebe: `approvals.unattended_mode`, que por omisión deniega); así lo mide la prueba de la pila. Con stream, Hermes ofrece la aprobación al cliente y espera `approvals.timeout` (300 s) antes de denegar, y Home Assistant puede cortar antes y decir que hubo un error. Cuál de los dos usa la integración llama.cpp está pendiente de verificar con tu Home Assistant.
 
 > 🔎 **Pendiente de verificar con tu Home Assistant:** la integración llama.cpp contra Hestia, que no inyecte herramientas con "Controlar Home Assistant" vacío, y cuánto espera HA antes de cortar una respuesta que tarda. Prueba primero con "¿qué hora es?" y "¿qué tengo hoy?".
 

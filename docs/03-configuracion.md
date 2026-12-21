@@ -125,3 +125,19 @@ HESTIA_GUARD_PERMITIDAS=switch.lampara_sala,Ventilador cuarto
 ```
 La lista solo vale cuando la orden dice que es un `switch` o un `button`. Un relé cuyo nombre, área o clase diga garaje o portón pregunta siempre, esté o no en la lista ([ADR-0009](adr/0009-switch-y-button.md)). Si tu portón tiene un nombre genérico, ponlo en `HESTIA_GUARD_SENSIBLES` (por `entity_id` y por nombre) y pedirá aprobación cada vez. El resto de la política está en [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml).
 Ver el estado en el chat: `/guard`. Después de leer un correo sospechoso: `/new` para empezar limpio, o `/guard limpiar` si ya lo revisaste. `/guard limpiar` no quita la marca de datos personales: tras preguntar por tu correo, la terminal y la búsqueda web piden aprobación una vez en esa conversación ("permitir en esta sesión") ([ADR-0015](adr/0015-puente-y-temporizadores.md)).
+
+### Una conversación marcada pide aprobación hasta `/new`
+El guardián marca la **conversación**, no el mensaje, y la marca dura hasta que empiezas otra: también tras comprimir el contexto, tras reiniciar el gateway y en los subagentes. Es a propósito: lo que Hestia leyó sigue en su contexto, y una instrucción escondida ahí puede esperar al turno siguiente.
+
+| Qué marca la conversación | Qué cambia después |
+|---|---|
+| **Contenido externo:** un comando de terminal, leer o buscar archivos, `execute_code`, la lectora (web o personal), el resultado de un subagente o de Claude Code, buscar en conversaciones pasadas, una imagen | Cada acción física (también una luz) pide aprobación **en cada turno**; delegar en Claude Code se bloquea; programar una tarea pide aprobación |
+| **Datos personales:** preguntar por el correo, el calendario, las tareas, Drive, GitHub o n8n, o buscar en conversaciones pasadas | Además, la terminal, la lectora web, la memoria y lo que pueda sacar datos piden aprobación **una vez** por conversación y herramienta ("permitir en esta sesión" vale el resto de esa conversación) |
+
+Leer el estado de la casa (`GetLiveContext`, las lecturas del plugin `homeassistant`) no marca. Un temporizador simple (duración y nombre) sigue libre.
+
+**Cómo se ve.** En Telegram, la aprobación de Hermes trae el motivo: `⚠️ Hestia quiere ejecutar light.turn_off, pero en esta conversación se leyó contenido externo o tus datos (terminal)…`, o `📤 En esta conversación Hestia leyó tus datos personales (consultar_lectora) y quiere usar terminal…` con lo que va a salir. `/guard` dice qué marcó la conversación, y `/guard auditoria` lista las últimas decisiones.
+
+**Cómo empezar limpio.** `/new` en Telegram o en el chat del panel abre otra conversación, sin marcas. Para no pedir aprobación a cada rato, separa: una conversación para la casa y otra para el correo, la terminal o el código. `/guard limpiar` quita solo la marca de contenido externo y solo si ya revisaste lo que se leyó; la de datos personales no se quita.
+
+**Por voz no se puede aprobar.** La voz llega por la API, y Home Assistant no contesta las aprobaciones: lo que pide aprobación se **deniega** y Hestia te dice que lo pidas por Telegram ([04-voz.md](04-voz.md#aprobaciones-desde-la-voz)). Home Assistant reconoce una conversación de voz por cómo empieza: dos conversaciones que empiezan con la misma frase son la misma para el guardián. Si una quedó marcada (p. ej. "¿qué tengo hoy?" lee el calendario), las siguientes que empiecen igual también lo están; para limpiarla, borra esa conversación en el panel. Las órdenes simples ("apaga la luz de la sala") las resuelve Home Assistant sin Hestia si activaste "Preferir gestionar comandos localmente", y no pasan por el guardián.
