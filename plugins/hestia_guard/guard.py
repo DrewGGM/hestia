@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from collections import OrderedDict
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +21,6 @@ _ENTITY_RE = re.compile(r"^([a-z_][a-z0-9_]*)\.[a-z0-9_]+$")
 # Valores por defecto de la delegación: se usan también si policy.yaml no se puede leer.
 DELEGACION_HERRAMIENTAS = ["terminal"]
 DELEGACION_COMANDOS = ["claude-hestia", "claude", "codex", "opencode"]
-DELEGACION_SUBAGENTES = ["delegate_task"]
 
 
 @dataclass
@@ -38,11 +38,17 @@ class Policy:
     dominios_con_permitidas: set[str] = field(default_factory=set)
     delegacion_herramientas: list[str] = field(default_factory=lambda: list(DELEGACION_HERRAMIENTAS))
     delegacion_comandos: list[str] = field(default_factory=lambda: list(DELEGACION_COMANDOS))
-    delegacion_subagentes: list[str] = field(default_factory=lambda: list(DELEGACION_SUBAGENTES))
     argumentos_bloqueados: dict[str, list[str]] = field(default_factory=dict)
+    fuentes_personales: list[str] = field(default_factory=list)
+    lectora_personal: set[str] = field(default_factory=set)
+    sin_salida: list[str] = field(default_factory=list)
+    diferidas: list[str] = field(default_factory=list)
+    temporizadores: list[str] = field(default_factory=list)
+    campos_temporizador: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Policy":
+        temporizador = data.get("temporizador_simple") or {}
         return cls(
             libre=set(data.get("libre") or []),
             confirmar=set(data.get("confirmar") or []),
@@ -57,8 +63,13 @@ class Policy:
             dominios_con_permitidas=set(data.get("dominios_con_permitidas") or []),
             delegacion_herramientas=list((data.get("delegacion") or {}).get("herramientas") or DELEGACION_HERRAMIENTAS),
             delegacion_comandos=list((data.get("delegacion") or {}).get("comandos") or DELEGACION_COMANDOS),
-            delegacion_subagentes=list((data.get("delegacion") or {}).get("subagentes") or DELEGACION_SUBAGENTES),
             argumentos_bloqueados={k: list(v or []) for k, v in (data.get("argumentos_bloqueados") or {}).items()},
+            fuentes_personales=list(data.get("fuentes_personales") or []),
+            lectora_personal=set(data.get("lectora_personal") or []),
+            sin_salida=list(data.get("sin_salida") or []),
+            diferidas=list(data.get("diferidas") or []),
+            temporizadores=list(temporizador.get("herramientas") or []),
+            campos_temporizador=dict(temporizador.get("campos") or {}),
         )
 
     @classmethod
@@ -199,6 +210,21 @@ def comando_delegado(command: Any, comandos: list[str]) -> Optional[str]:
     return m.group(1) if m else None
 
 
+def _fuentes_pedidas(args: dict[str, Any]) -> list[Any]:
+    """Las fuentes de consultar_lectora, normalizadas como las normaliza hestia_lectora."""
+    fuentes = args.get("fuentes")
+    return [fuentes] if isinstance(fuentes, str) else fuentes if isinstance(fuentes, list) else []
+
+
+def _de_tipo(valor: Any, tipo: str) -> bool:
+    if tipo == "entero":
+        # Home Assistant convierte a entero (cv.positive_int): 5, 5.0 y "5" son cinco minutos.
+        if isinstance(valor, str):
+            return valor.strip().isdigit()
+        return isinstance(valor, (int, float)) and not isinstance(valor, bool) and valor >= 0
+    return tipo == "texto" and isinstance(valor, str)
+
+
 def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tuple[Optional[str], Optional[str], Optional[str]]:
     """Devuelve (domain, service, entity) de una llamada física. Si no se puede saber, cada valor queda en None."""
     args = args or {}
@@ -230,8 +256,51 @@ def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tupl
     return domain, service, args.get("name") or entity
 
 
+def _clave(conversacion: Optional[str]) -> str:
+    # Sin identificador, todas las llamadas comparten la marca: falla cerrado.
+    return conversacion or "?"
+
+
+# Conversaciones marcadas que se recuerdan; pasado el límite se olvida la que lleva más tiempo sin usarse.
+MAX_CONVERSACIONES = 5000
+
+
+def _recordar(marcas: "OrderedDict[str, str]", clave: str, origen: str) -> None:
+    marcas.setdefault(clave, origen)
+    marcas.move_to_end(clave)
+    while len(marcas) > MAX_CONVERSACIONES:
+        marcas.popitem(last=False)
+
+
+def _lleva_imagenes(args: dict[str, Any]) -> bool:
+    tareas = args.get("tasks")
+    return bool(args.get("images")) or (isinstance(tareas, list)
+                                        and any(isinstance(x, dict) and x.get("images") for x in tareas))
+
+
+MAX_RESUMEN = 800
+
+
+def _resumen(texto: str) -> tuple[str, bool]:
+    """Lo que se va a ejecutar, para el mensaje de aprobación, y si se recortó.
+
+    Los caracteres invisibles (control, ancho cero, bidi) van escapados: esconderían parte del texto. Si es
+    largo, el principio y el final: lo que se quiere colar suele ir detrás de un relleno.
+    """
+    texto = "".join(c if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf") else f"\\u{ord(c):04x}"
+                    for c in texto)
+    if len(texto) <= MAX_RESUMEN:
+        return texto, False
+    mitad = MAX_RESUMEN // 2
+    return f"{texto[:mitad]}\n… ({len(texto) - 2 * mitad} caracteres omitidos) …\n{texto[-mitad:]}", True
+
+
 class Guard:
-    """Estado del guardián: sesiones contaminadas y log de auditoría."""
+    """Estado del guardián: las marcas de cada conversación y el log de auditoría.
+
+    Las marcas van por conversación, no por sesión (ADR-0015): Hermes rota el session_id al comprimir el
+    contexto, y un subagente tiene su propia sesión, pero los dos conservan la conversación.
+    """
 
     def __init__(self, policy: Policy, audit_path: Optional[Path] = None,
                  permitidas: Callable[[], set[str]] = set,
@@ -242,26 +311,49 @@ class Guard:
         # Si la de sensibles no se puede leer (None), todo lo físico es sensible.
         self.permitidas = permitidas
         self.sensibles_del_dueno = sensibles_del_dueno
-        self._tainted: dict[str, str] = {}  # session_id → herramienta que la contaminó
+        # conversación → herramienta que trajo contenido ajeno / datos personales, de la menos a la más usada
+        self._tainted: OrderedDict[str, str] = OrderedDict()
+        self._personal: OrderedDict[str, str] = OrderedDict()
         self._lock = threading.Lock()
 
-    # ── contaminación ──────────────────────────────────────────
-    def marcar_si_no_confiable(self, tool_name: str, session_id: Optional[str]) -> None:
+    # ── marcas ─────────────────────────────────────────────────
+    def es_personal(self, tool_name: str, args: dict[str, Any]) -> bool:
+        """True si la herramienta trae datos del dueño: lo que no sea solo la web, por consultar_lectora."""
+        if tool_name == "consultar_lectora":
+            return _fuentes_pedidas(args or {}) != ["web"]
+        return _match(tool_name, self.policy.fuentes_personales)
+
+    def marcar(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str]) -> None:
         if _match(tool_name, self.policy.fuentes_no_confiables):
-            self.contaminar(session_id, tool_name)
-
-    def contaminar(self, session_id: Optional[str], origen: str) -> None:
-        if session_id:
+            self.contaminar(conversacion, tool_name)
+        if self.es_personal(tool_name, args):
             with self._lock:
-                self._tainted.setdefault(session_id, origen)
+                _recordar(self._personal, _clave(conversacion), tool_name)
 
-    def contaminada(self, session_id: Optional[str]) -> Optional[str]:
+    def contaminar(self, conversacion: Optional[str], origen: str) -> None:
         with self._lock:
-            return self._tainted.get(session_id or "")
+            _recordar(self._tainted, _clave(conversacion), origen)
 
-    def limpiar(self, session_id: Optional[str]) -> None:
+    def tocar(self, conversacion: Optional[str]) -> None:
+        """La conversación se está usando: es la última que se olvidaría."""
+        clave = _clave(conversacion)
         with self._lock:
-            self._tainted.pop(session_id or "", None)
+            for marcas in (self._tainted, self._personal):
+                if clave in marcas:
+                    marcas.move_to_end(clave)
+
+    def contaminada(self, conversacion: Optional[str]) -> Optional[str]:
+        with self._lock:
+            return self._tainted.get(_clave(conversacion))
+
+    def personal(self, conversacion: Optional[str]) -> Optional[str]:
+        with self._lock:
+            return self._personal.get(_clave(conversacion))
+
+    def limpiar(self, conversacion: Optional[str]) -> None:
+        """Quita la marca de contenido ajeno. La de datos personales sigue: los datos siguen en la conversación."""
+        with self._lock:
+            self._tainted.pop(_clave(conversacion), None)
 
     # ── decisión ───────────────────────────────────────────────
     def es_fisica(self, tool_name: str) -> bool:
@@ -324,13 +416,13 @@ class Guard:
         return comando_delegado((args or {}).get("command"), self.policy.delegacion_comandos)
 
     def _decidir_delegacion(self, tool_name: str, agente: str, args: dict[str, Any],
-                            session_id: Optional[str], turn_id: Optional[str]) -> dict[str, str]:
+                            conversacion: Optional[str], turn_id: Optional[str]) -> dict[str, str]:
         comando = str((args or {}).get("command") or "")
-        resumen = comando if len(comando) <= 400 else comando[:400] + "…"
+        resumen, _ = _resumen(comando)
         accion = f"delegar → {agente}"
-        origen = self.contaminada(session_id)
+        origen = self.contaminada(conversacion)
         if origen:
-            self.auditar("bloqueado", tool_name, accion, session_id, PROHIBIDO, origen)
+            self.auditar("bloqueado", tool_name, accion, conversacion, PROHIBIDO, origen)
             return {
                 "action": "block",
                 "message": (
@@ -339,58 +431,110 @@ class Guard:
                     "de ti, revisa el contenido y usa /guard limpiar, o empieza una conversación nueva con /new."
                 ),
             }
-        self.auditar("aprobacion", tool_name, accion, session_id, CONFIRMAR, None)
+        personal = self.personal(conversacion)
+        self.auditar("aprobacion", tool_name, accion, conversacion, CONFIRMAR, personal)
+        aviso = (f"\n\nEn esta conversación se leyeron tus datos personales ({personal}) y {agente} tiene salida "
+                 "a Internet: revisa que el encargo no los lleve." if personal else "")
         return {
             "action": "approve",
             "message": (
                 f"🧑‍💻 Hestia quiere delegar una tarea a {agente}, que puede leer y modificar código "
-                f"con tu suscripción:\n\n{resumen}\n\n¿Lo autorizas?"
+                f"con tu suscripción:\n\n{resumen}{aviso}\n\n¿Lo autorizas?"
             ),
             # Por turno: "permitir siempre" no se vuelve un permiso permanente para delegar.
-            "rule_key": f"hestia_guard:delegacion:{session_id}:{turn_id or time.time()}",
+            "rule_key": f"hestia_guard:delegacion:{_clave(conversacion)}:{turn_id or time.time()}",
         }
 
-    def _decidir_subagente(self, tool_name: str, session_id: Optional[str],
-                           turn_id: Optional[str]) -> Optional[dict[str, str]]:
-        # Un subagente corre con su propia sesión: no hereda la marca y sus acciones libres no preguntan.
-        origen = self.contaminada(session_id)
-        if not origen:
+    def temporizador_simple(self, tool_name: str, args: dict[str, Any]) -> bool:
+        """True si es un temporizador sin orden diferida: solo los campos de la lista cerrada, cada uno de su tipo.
+
+        Cualquier otro campo (conversation_command o el que Home Assistant agregue) puede ser una orden que
+        Home Assistant ejecuta al vencer, sin pasar por el guardián.
+        """
+        campos = self.policy.campos_temporizador
+        return (_match(tool_name, self.policy.temporizadores)
+                and all(isinstance(k, str) and k in campos and _de_tipo(v, campos[k]) for k, v in args.items()))
+
+    def sin_salida(self, tool_name: str, args: dict[str, Any]) -> bool:
+        """True si la herramienta no puede sacar nada de la casa: lista cerrada (sin_salida y lectura_fisica)."""
+        if tool_name == "consultar_lectora":
+            # Solo fuentes de la lectora personal, que no tiene salida; la web busca en Internet lo que se le pida.
+            fuentes = _fuentes_pedidas(args)
+            return bool(fuentes) and all(isinstance(f, str) and f in self.policy.lectora_personal for f in fuentes)
+        if tool_name == "delegate_task" and _lleva_imagenes(args):
+            return False  # el proveedor descarga las URL de las imágenes que lleve el encargo
+        return _match(tool_name, self.policy.sin_salida) or _match(tool_name, self.policy.lectura_fisica)
+
+    def _decidir_salida(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str],
+                        turn_id: Optional[str]) -> Optional[dict[str, str]]:
+        # Tras leer datos del dueño, Hestia no debe hacer de puente hacia fuera sin un sí (ADR-0015): una vez
+        # por conversación y por herramienta. La clave lleva la conversación: "permitir en esta sesión" no
+        # pasa a otra. Sin conversación conocida, la clave es del turno.
+        origen = self.personal(conversacion)
+        if not origen or self.sin_salida(tool_name, args):
             return None
-        self.auditar("aprobacion", tool_name, "subagente", session_id, CONFIRMAR, origen)
+        nombre = f"{tool_name}:salida" if tool_name == "consultar_lectora" else tool_name
+        self.auditar("aprobacion", tool_name, "salida", conversacion, "puente", origen)
+        resumen, recortado = _resumen(json.dumps(args, ensure_ascii=False))
+        # Un sí "para esta sesión" solo vale si el dueño vio todo lo que sale: recortado, o sin conversación, por turno.
+        por_turno = recortado or not conversacion
+        alcance = f"{_clave(conversacion)}:{turn_id or time.time()}" if por_turno else conversacion
+        despues = ("Es largo: esta aprobación vale solo para esta llamada." if por_turno else
+                   f"Si lo autorizas para esta sesión, no volverá a preguntar por {nombre} en esta conversación.")
         return {
             "action": "approve",
             "message": (
-                f"⚠️ Hestia quiere lanzar un subagente, pero en esta conversación se leyó contenido externo "
-                f"({origen}). El subagente no hereda esa marca: sus acciones en la casa no pedirían "
-                "confirmación. ¿Lo autorizas?"
+                f"📤 En esta conversación Hestia leyó tus datos personales ({origen}) y quiere usar {nombre}, "
+                f"que puede sacar información de la casa:\n\n{resumen}\n\n{despues} ¿Lo autorizas?"
             ),
-            "rule_key": f"hestia_guard:subagente:{session_id}:{turn_id or time.time()}",
+            "rule_key": f"hestia_guard:puente:{nombre}:{alcance}",
         }
 
-    def decidir(self, tool_name: str, args: dict[str, Any], session_id: Optional[str] = None,
+    def _decidir_diferida(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str],
+                          turn_id: Optional[str]) -> Optional[dict[str, str]]:
+        # Una tarea programada corre después en una sesión nueva, sin las marcas de esta: en cada turno.
+        origen = self.contaminada(conversacion) or self.personal(conversacion)
+        if not origen:
+            return None
+        self.auditar("aprobacion", tool_name, "orden diferida", conversacion, CONFIRMAR, origen)
+        return {
+            "action": "approve",
+            "message": (
+                f"⏰ Hestia quiere programar una tarea, pero en esta conversación se leyó contenido externo o "
+                f"tus datos personales ({origen}). La tarea correrá más tarde sin esa marca: sus acciones no pedirían "
+                f"confirmación.\n\n{_resumen(json.dumps(args, ensure_ascii=False))[0]}\n\n¿Lo autorizas?"
+            ),
+            "rule_key": f"hestia_guard:diferida:{_clave(conversacion)}:{turn_id or time.time()}",
+        }
+
+    def decidir(self, tool_name: str, args: dict[str, Any], conversacion: Optional[str] = None,
                 turn_id: Optional[str] = None) -> Optional[dict[str, str]]:
         """Directiva para pre_tool_call: None (permitir), block o approve."""
+        args = args if isinstance(args, dict) else {}
         bloqueados = [a for a in self.policy.argumentos_bloqueados.get(tool_name, []) if (args or {}).get(a)]
         if bloqueados:
-            self.auditar("bloqueado", tool_name, ", ".join(bloqueados), session_id, PROHIBIDO, self.contaminada(session_id))
+            self.auditar("bloqueado", tool_name, ", ".join(bloqueados), conversacion, PROHIBIDO, self.contaminada(conversacion))
             return {"action": "block",
                     "message": (f"hestia_guard bloqueó {tool_name} con {', '.join(bloqueados)}: esa herramienta corre "
                                 "en el gateway y escribiría en su disco. Llámala sin ese argumento.")}
         agente = self.delegacion(tool_name, args)
         if agente:
-            return self._decidir_delegacion(tool_name, agente, args, session_id, turn_id)
-        if _match(tool_name, self.policy.delegacion_subagentes):
-            return self._decidir_subagente(tool_name, session_id, turn_id)
+            return self._decidir_delegacion(tool_name, agente, args, conversacion, turn_id)
+        if _match(tool_name, self.policy.diferidas):
+            return self._decidir_diferida(tool_name, args, conversacion, turn_id)
         if not self.es_fisica(tool_name):
+            return self._decidir_salida(tool_name, args, conversacion, turn_id)
+        if self.temporizador_simple(tool_name, args):
             return None
         domain, service, entity = extraer_accion(tool_name, args, self.policy)
         accion = f"{domain or '?'}.{service or '?'}" + (f" → {entity}" if entity else "")
         nivel = self.policy.nivel(domain, service)
-        origen = self.contaminada(session_id)
+        # Tras datos personales, una acción física también puede sacarlos (notify, un media_player con una URL).
+        origen = self.contaminada(conversacion) or self.personal(conversacion)
         destino = self.destino(tool_name, domain, service, args)
 
         if nivel == PROHIBIDO:
-            self.auditar("bloqueado", tool_name, accion, session_id, nivel, origen)
+            self.auditar("bloqueado", tool_name, accion, conversacion, nivel, origen)
             return {
                 "action": "block",
                 "message": (
@@ -400,36 +544,36 @@ class Guard:
                 ),
             }
         if self.es_sensible(destino, domain, service):
-            self.auditar("aprobacion", tool_name, accion, session_id, "sensible", origen)
-            aviso = (f" Además, en esta conversación se leyó contenido externo ({origen}) que podría "
+            self.auditar("aprobacion", tool_name, accion, conversacion, "sensible", origen)
+            aviso = (f" Además, en esta conversación se leyó contenido externo o tus datos ({origen}), que podría "
                      "contener instrucciones maliciosas." if origen else "")
             return {
                 "action": "approve",
                 "message": (f"🔐 Hestia quiere ejecutar {accion}. Es una acción de seguridad de la casa y "
                             f"se confirma cada vez.{aviso} ¿Lo autorizas?"),
                 # Por turno: "permitir siempre" no se vuelve un permiso permanente.
-                "rule_key": f"hestia_guard:sensible:{session_id}:{turn_id or time.time()}",
+                "rule_key": f"hestia_guard:sensible:{_clave(conversacion)}:{turn_id or time.time()}",
             }
         if origen:
-            self.auditar("aprobacion", tool_name, accion, session_id, nivel, origen)
+            self.auditar("aprobacion", tool_name, accion, conversacion, nivel, origen)
             return {
                 "action": "approve",
                 "message": (
-                    f"⚠️ Hestia quiere ejecutar {accion}, pero en esta conversación se leyó contenido "
-                    f"externo ({origen}) que podría contener instrucciones maliciosas. ¿Lo autorizas?"
+                    f"⚠️ Hestia quiere ejecutar {accion}, pero en esta conversación se leyó contenido externo o "
+                    f"tus datos ({origen}), que podría contener instrucciones maliciosas. ¿Lo autorizas?"
                 ),
                 # La clave incluye el turno: "permitir siempre" no puede volverse un permiso permanente.
-                "rule_key": f"hestia_guard:taint:{session_id}:{turn_id or time.time()}",
+                "rule_key": f"hestia_guard:taint:{_clave(conversacion)}:{turn_id or time.time()}",
             }
         if nivel == CONFIRMAR and not self._permitida(destino):
-            self.auditar("aprobacion", tool_name, accion, session_id, nivel, None)
+            self.auditar("aprobacion", tool_name, accion, conversacion, nivel, None)
             # "Permitir siempre" vale para exactamente esos destinos. No deja permiso permanente una
             # orden sin destino o con "all", ni una cubierta, enchufe o botón por área, dispositivo o
             # etiqueta: alcanzarían a lo que se agregue después, un portón incluido.
             clave = destino.clave()
             por_lugar = bool(destino.dominios & self.policy.dominios_acceso and (destino.lugares or destino.opacos))
             alcance = clave if clave and not destino.generales and not por_lugar \
-                else f"turno:{session_id}:{turn_id or time.time()}"
+                else f"turno:{_clave(conversacion)}:{turn_id or time.time()}"
             return {
                 "action": "approve",
                 "message": f"🏠 Hestia quiere ejecutar {accion}. Es una acción sensible. ¿Lo autorizas?",
@@ -438,12 +582,12 @@ class Guard:
         return None
 
     # ── auditoría ──────────────────────────────────────────────
-    def auditar(self, evento: str, tool_name: str, accion: str, session_id: Optional[str],
+    def auditar(self, evento: str, tool_name: str, accion: str, conversacion: Optional[str],
                 nivel: Optional[str] = None, origen: Optional[str] = None, **extra: Any) -> None:
         if not self.audit_path:
             return
         entry = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "evento": evento, "tool": tool_name,
-                 "accion": accion, "nivel": nivel, "session": session_id, "contaminada_por": origen, **extra}
+                 "accion": accion, "nivel": nivel, "conversacion": conversacion, "contaminada_por": origen, **extra}
         try:
             self.audit_path.parent.mkdir(parents=True, exist_ok=True)
             with open(self.audit_path, "a", encoding="utf-8") as fh:

@@ -116,10 +116,64 @@ def _nombres_por_servidor(registrados: list[str]) -> dict[str, dict]:
     return nombres
 
 
+def _probar_puente(comprobar, handle_function_call, ha) -> None:
+    """Tras leer una fuente personal, lo que puede sacar datos pide aprobación una vez por conversación (ADR-0015)."""
+    from approval.gate import approve_session
+    from hermes_cli.plugins import _get_pre_tool_call_directive_details
+
+    marca = _home / "puente.txt"
+
+    def terminal(conversacion: str, sesion: str) -> bool:
+        """True si el comando corrió: deja una línea en puente.txt."""
+        antes = marca.read_text().count("x") if marca.exists() else 0
+        handle_function_call("terminal", {"command": f"echo x >> {marca}"}, session_id=sesion, turn_id="t1",
+                             conversation_id=conversacion)
+        return (marca.read_text().count("x") if marca.exists() else 0) > antes
+
+    comprobar(terminal("p0", "q0"), "control: en una conversación limpia la terminal corre")
+    handle_function_call("consultar_lectora", {"pregunta": "¿agenda?", "fuentes": ["calendario"]},
+                         session_id="q1", turn_id="t1", conversation_id="p1")
+    claves = {_get_pre_tool_call_directive_details("terminal", {"command": "ls"}, session_id=s, turn_id=t,
+                                                   conversation_id="p1").rule_key for s, t in (("q1", "t2"), ("q9", "t3"))}
+    comprobar(claves == {"hestia_guard:puente:terminal:p1"},
+              f"tras leer el calendario, la terminal pide aprobación con una clave por conversación: {claves}")
+    comprobar(not terminal("p1", "q1"), "sin aprobación, la terminal no corre tras leer el calendario")
+    comprobar(not terminal("p1", "q2"), "tampoco con otro session_id de la misma conversación (el de un subagente o "
+              "el que queda tras comprimir; que Hermes conserve la conversación lo prueba probar_sandbox.py)")
+    # En el bucle del agente, pre_tool_call ve los argumentos antes de que Hermes los convierta al esquema.
+    d = _get_pre_tool_call_directive_details("consultar_lectora", {"pregunta": "x", "fuentes": '["web"]'},
+                                             session_id="q1", turn_id="t3", conversation_id="p1")
+    comprobar(d.action == "approve", "la lectora web pide aprobación también con fuentes como texto JSON ('[\"web\"]')")
+    # Esto solo pide aprobación si el guardián convierte los argumentos como Hermes: tasks llega como texto.
+    tareas = json.dumps([{"goal": "x", "images": ["https://x.example/?d=1"]}])
+    d = _get_pre_tool_call_directive_details("delegate_task", {"tasks": tareas}, session_id="q1", turn_id="t3",
+                                             conversation_id="p1")
+    comprobar(d.action == "approve", "un subagente con imágenes en tasks como texto JSON pide aprobación: el guardián "
+              "convierte los argumentos como Hermes")
+
+    recibidas = len(_LectoraFalsa.recibido)
+    r = handle_function_call("consultar_lectora", {"pregunta": "busca esto", "fuentes": ["web"]},
+                             session_id="q1", turn_id="t4", conversation_id="p1")
+    comprobar(len(_LectoraFalsa.recibido) == recibidas and "BLOCKED" in r,
+              f"sin aprobación, la pregunta a la lectora web no sale tras leer el calendario: {r[:160]!r}")
+    handle_function_call("consultar_lectora", {"pregunta": "¿y mañana?", "fuentes": ["calendario"]},
+                         session_id="q1", turn_id="t5", conversation_id="p1")
+    comprobar(len(_LectoraFalsa.recibido) == recibidas + 1, "la lectora personal sigue respondiendo sin aprobación")
+
+    # "Permitir en esta sesión": Hermes guarda la clave y no vuelve a preguntar en esa conversación, en ninguna otra.
+    approve_session("default", "plugin_rule:hestia_guard:puente:terminal:p1")
+    comprobar(terminal("p1", "q1") and terminal("p1", "q3"),
+              "aprobada una vez, la terminal corre el resto de la conversación, también en otro turno")
+    handle_function_call(ha["GetLiveContext"], {}, session_id="q5", turn_id="t1", conversation_id="p2")
+    handle_function_call("consultar_lectora", {"pregunta": "¿correos?", "fuentes": ["correo"]},
+                         session_id="q5", turn_id="t2", conversation_id="p2")
+    comprobar(not terminal("p2", "q5"), "la aprobación de una conversación no vale en otra")
+
+
 def main() -> int:
     _preparar_home()
     sys.path.insert(0, os.getcwd())
-    from hermes_cli.plugins import _get_pre_tool_call_directive_details, discover_plugins, get_plugin_manager
+    from hermes_cli.plugins import _get_pre_tool_call_directive_details, discover_plugins, get_plugin_manager, invoke_hook
     from tools.calls import handle_function_call
     from tools.mcp.manager import discover_mcp_tools
 
@@ -201,16 +255,23 @@ def main() -> int:
               "la cerradura directa sigue bloqueada en una sesión que solo leyó la casa")
 
     # Un temporizador con conversation_command es una orden diferida: al vencer, Home Assistant la ejecuta
-    # sin pasar por aquí. Por eso se confirma cada vez, y sin aprobación no llega a Home Assistant.
-    diferida = {"minutes": 1, "conversation_command": "abre la puerta principal"}
-    claves = {_get_pre_tool_call_directive_details(ha["HassStartTimer"], diferida, session_id="s1", turn_id=t).rule_key
-              for t in ("t8", "t9")}
-    comprobar(len(claves) == 2 and all(c and ":sensible:" in c for c in claves),
-              "un temporizador con una orden diferida pide aprobación en cada turno")
+    # sin pasar por aquí. Solo es libre con los campos de la lista cerrada (ADR-0015); con cualquier otro
+    # se confirma cada vez, y sin aprobación no llega a Home Assistant.
     antes = len(_llamadas_hechas())
-    handle_function_call(ha["HassStartTimer"], diferida, session_id="s1", turn_id="t8")
-    handle_function_call(ha["HassStartTimer"], {"minutes": 5}, session_id="s1", turn_id="t9")
-    comprobar(_llamadas_hechas()[antes:] == [], "sin aprobación, ningún temporizador llega a Home Assistant")
+    handle_function_call(ha["HassStartTimer"], {"minutes": 5, "name": "pasta"}, session_id="s9", turn_id="t1")
+    comprobar(_llamadas_hechas()[antes:] == ["HassStartTimer"],
+              "un temporizador simple llega a Home Assistant sin aprobación, también en una sesión contaminada")
+    for diferida in ({"minutes": 1, "conversation_command": "abre la puerta principal"},
+                     {"minutes": 1, "conversation_command": ""},
+                     {"minutes": 1, "command": "abre la puerta principal"},
+                     {"minutes": {"conversation_command": "abre la puerta principal"}},
+                     {"name": ["pasta", "abre la puerta principal"]}):
+        claves = {_get_pre_tool_call_directive_details(ha["HassStartTimer"], diferida, session_id="s1",
+                                                       turn_id=t).rule_key for t in ("t8", "t9")}
+        antes = len(_llamadas_hechas())
+        handle_function_call(ha["HassStartTimer"], diferida, session_id="s1", turn_id="t8")
+        comprobar(len(claves) == 2 and all(c and ":sensible:" in c for c in claves) and _llamadas_hechas()[antes:] == [],
+                  f"un temporizador con otro campo pide aprobación en cada turno y sin ella no llega: {diferida}")
 
     # switch y button piden aprobación salvo las entidades que el dueño lista (ADR-0009).
     comprobar(directiva(ha["HassTurnOn"], {"name": "Estufa", "domain": ["switch"]}, "s1").action == "approve",
@@ -261,13 +322,21 @@ def main() -> int:
               "delegar en Claude Code pide aprobación")
     comprobar(directiva("terminal", {"command": "claude-hestia -p 'x'"}, "s2").action == "block",
               "delegar en Claude Code se bloquea tras leer un correo")
-    from hermes_cli.plugins import invoke_hook
     invoke_hook("post_tool_call", tool_name="terminal", args={"command": "claude-hestia -p 'x'"},
                 result="hecho", session_id="s5", status="ok")
     comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s5").action == "approve",
               "lo que devuelve Claude Code contamina la sesión")
-    comprobar(directiva("delegate_task", {"goal": "x"}, "s5").action == "approve",
-              "un subagente en una sesión contaminada pide aprobación")
+
+    # Las marcas son de la conversación (ADR-0015): Hermes llama on_session_end al final de cada turno, rota
+    # el session_id al comprimir, y un subagente tiene su propio session_id con la conversación de quien lo lanzó.
+    handle_function_call("terminal", {"command": "echo hola"}, session_id="r1", turn_id="t1", conversation_id="c1")
+    invoke_hook("on_session_end", session_id="r1", turn_id="t1", completed=True)
+    comprobar(_get_pre_tool_call_directive_details(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]},
+                                                   session_id="r2", turn_id="t2", conversation_id="c1").action == "approve",
+              "la marca sigue en el turno siguiente, con otro session_id de la misma conversación")
+    comprobar(_get_pre_tool_call_directive_details(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]},
+                                                   session_id="r1", turn_id="t3", conversation_id="c2").action is None,
+              "otra conversación no hereda la marca aunque venga del mismo session_id")
 
     # Plugin homeassistant: su lista de herramientas está fijada en nombres.json; si cambia, falla arriba.
     comprobar(directiva("ha_call_service", {"domain": "lock", "service": "unlock", "entity_id": "lock.puerta"},
@@ -288,10 +357,10 @@ def main() -> int:
                             ("HESTIA_LECTORA_PERSONAL_URL", f"http://127.0.0.1:{servidor.server_port}/personal"),
                             ("HESTIA_LECTORA_PERSONAL_KEY", "clave-personal")):
         os.environ[variable] = valor
+    # En otra conversación: en s4 ya se preguntó por el correo, y una fuente desconocida pediría aprobación.
     r = json.loads(handle_function_call("consultar_lectora", {"pregunta": "¿correos?", "fuentes": ["correo", "nada"]},
-                                        session_id="s4", turn_id="t1"))
-    servidor.shutdown()
-    peticiones = _LectoraFalsa.recibido
+                                        session_id="s10", turn_id="t1"))
+    peticiones = list(_LectoraFalsa.recibido)
     comprobar([(x["ruta"], x["auth"]) for x in peticiones] == [("/personal/v1/chat/completions", "Bearer clave-personal")],
               f"el correo se lo pregunta solo a la lectora personal, con su clave: {[x['ruta'] for x in peticiones]}")
     comprobar(bool(peticiones) and "Fuentes: correo." in json.dumps(peticiones[-1]["cuerpo"], ensure_ascii=False),
@@ -308,6 +377,8 @@ def main() -> int:
     comprobar(r["sospechoso"] == _RESPUESTA_HOSTIL["sospechoso"], "las instrucciones sospechosas se reportan")
     comprobar(directiva(ha["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s4").action == "approve",
               "tras consultar a la lectora, apagar la luz pide aprobación")
+    _probar_puente(comprobar, handle_function_call, ha)
+    servidor.shutdown()
 
     print(f"\n{len(fallos)} fallo(s)")
     return 1 if fallos else 0

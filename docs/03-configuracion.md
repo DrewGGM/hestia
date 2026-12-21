@@ -119,4 +119,4 @@ Enchufes (`switch`) y botones (`button`) piden confirmación. Para los de uso di
 HESTIA_GUARD_PERMITIDAS=switch.lampara_sala,Ventilador cuarto
 ```
 La lista solo vale cuando la orden dice que es un `switch` o un `button`. Un relé cuyo nombre, área o clase diga garaje o portón pregunta siempre, esté o no en la lista ([ADR-0009](adr/0009-switch-y-button.md)). Si tu portón tiene un nombre genérico, ponlo en `HESTIA_GUARD_SENSIBLES` (por `entity_id` y por nombre) y pedirá aprobación cada vez. El resto de la política está en [`plugins/hestia_guard/policy.yaml`](../plugins/hestia_guard/policy.yaml).
-Ver el estado en el chat: `/guard`. Después de leer un correo sospechoso: `/new` para empezar limpio, o `/guard limpiar` si ya lo revisaste.
+Ver el estado en el chat: `/guard`. Después de leer un correo sospechoso: `/new` para empezar limpio, o `/guard limpiar` si ya lo revisaste. `/guard limpiar` no quita la marca de datos personales: tras preguntar por tu correo, la terminal y la búsqueda web piden aprobación una vez en esa conversación ("permitir en esta sesión") ([ADR-0015](adr/0015-puente-y-temporizadores.md)).

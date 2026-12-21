@@ -16,3 +16,4 @@
 | [0012](0012-lectora-y-redes.md) | La lectora en su propio contenedor, y redes que no se cruzan |
 | [0013](0013-dos-lectoras.md) | Dos lectoras: la web, sin datos personales, y la personal, sin salida a Internet |
 | [0014](0014-mcp-home-assistant.md) | El MCP de Home Assistant se llama home_assistant, y el guardián se prueba con el gateway real |
+| [0015](0015-puente-y-temporizadores.md) | Hestia no hace de puente tras leer datos personales, y los temporizadores se validan por lista cerrada |

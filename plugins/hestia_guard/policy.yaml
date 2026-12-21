@@ -78,8 +78,9 @@ prohibido:
   - recorder
 
 # Herramientas que traen contenido NO confiable al contexto.
-# Después de usarlas, toda acción física de esa sesión pide confirmación y delegar en un agente de
-# código se bloquea. Patrones glob sobre el nombre que registra Hermes: mcp__<servidor>__<herramienta>
+# Después de usarlas, toda acción física de esa conversación pide confirmación, delegar en un agente de
+# código se bloquea y programar una tarea pide confirmación. La marca dura toda la conversación, también
+# tras comprimir el contexto, y la comparten los subagentes (ADR-0015). Patrones glob sobre el nombre que registra Hermes: mcp__<servidor>__<herramienta>
 # para MCP. Google Workspace entero: correo, invitaciones del calendario, tareas y documentos
 # compartidos los puede escribir cualquiera (get_events no lleva "calendar" en el nombre).
 # La terminal y las lecturas de archivos también (ADR-0008): ven /workspace, que trae código y textos
@@ -100,19 +101,54 @@ fuentes_no_confiables:
   - "browser_*"
   - "delegate_task"       # el resumen de un subagente puede traer lo que ese subagente leyó
   - "consultar_lectora"   # resumen saneado, pero escrito a partir de contenido ajeno (hestia_lectora)
+  - "session_search"      # trae de vuelta lo que se leyó en otras conversaciones
   - "mcp__google_workspace__*"
   - "mcp__github__*"
   - "mcp__n8n__*"
 
+# Datos del dueño: correo, calendario, tareas, Drive, GitHub y n8n. consultar_lectora cuenta con
+# cualquier fuente que no sea solo "web". Después, cada herramienta que no esté en sin_salida (ni en
+# lectura_fisica) pide aprobación una vez por conversación: Hestia no hace de puente hacia fuera sin un sí
+# del dueño (ADR-0015). Lo físico pide confirmación en cada turno, como tras contenido externo.
+fuentes_personales:
+  - "mcp__google_workspace__*"
+  - "mcp__github__*"
+  - "mcp__n8n__*"
+  - "session_search"      # puede traer resúmenes de la lectora personal de otra conversación
+
+# Las fuentes de consultar_lectora que lee la lectora personal, sin salida a Internet (hestia_lectora).
+# consultar_lectora no saca nada solo si todas sus fuentes están aquí.
+lectora_personal: [correo, calendario, tareas, drive, github, n8n]
+
+# Lista cerrada de lo que no saca nada de la casa. Una herramienta nueva de Hermes no está aquí: pedirá
+# aprobación hasta revisarla. consultar_lectora no está: va por lectora_personal.
+sin_salida:
+  - "read_file"
+  - "search_files"
+  - "skill_view"
+  - "skills_list"
+  - "session_search"
+  - "todo_list"
+  - "clarify"
+  - "text_to_speech"      # la respuesta en voz, para el dueño (output_path se bloquea abajo)
+  - "delegate_task"       # el subagente comparte la conversación y sus marcas; con imágenes (URL), sale
+  - "ha_get_state"        # lecturas del plugin homeassistant
+  - "ha_list_entities"
+  - "ha_list_services"
+
+# Tareas programadas: corren más tarde en una sesión nueva, sin las marcas de esta. En una conversación
+# con contenido externo o datos personales piden confirmación en cada turno.
+# Las de kanban le dan texto a un trabajador que corre después (si hay un despachador de kanban).
+diferidas: ["cronjob_manage", "kanban_create", "kanban_schedule", "kanban_comment", "kanban_unblock",
+            "kanban_request_changes", "kanban_attach_url"]
+
 # Delegación a agentes de código (Claude Code con tu suscripción, Codex, OpenCode).
 # Ejecutan código real: SIEMPRE piden confirmación (mostrando el encargo completo)
-# y se BLOQUEAN si la sesión leyó contenido externo. Ver la skill delegar-claude-code.
-# Lo que devuelve un agente de código contamina la sesión. Los subagentes de Hermes (delegate_task)
-# corren con su propia sesión y no heredan la marca: en una sesión contaminada piden confirmación.
+# y se BLOQUEAN si la conversación leyó contenido externo. Ver la skill delegar-claude-code.
+# Lo que devuelve un agente de código contamina la conversación.
 delegacion:
   herramientas: ["terminal"]
   comandos: ["claude-hestia", "claude", "codex", "opencode"]
-  subagentes: ["delegate_task"]
 
 # Argumentos que se bloquean siempre. text_to_speech corre en el gateway, no en el sandbox: con
 # output_path escribiría donde el agente diga dentro del volumen de Hermes (ADR-0010).
@@ -139,8 +175,7 @@ lectura_fisica:
   - "mcp__home_assistant__HassClimateGetTemperature"
   - "mcp__home_assistant__HassNevermind"
   - "mcp__home_assistant__HassRespond"
-  # Temporizadores del satélite: no tocan ningún dispositivo. HassStartTimer no está: su
-  # conversation_command es una orden que Home Assistant ejecuta al vencer, sin pasar por aquí.
+  # Temporizadores del satélite: no tocan ningún dispositivo. HassStartTimer va en temporizador_simple.
   - "mcp__home_assistant__HassCancelTimer"
   - "mcp__home_assistant__HassCancelAllTimers"
   - "mcp__home_assistant__HassIncreaseTimer"
@@ -148,6 +183,17 @@ lectura_fisica:
   - "mcp__home_assistant__HassPauseTimer"
   - "mcp__home_assistant__HassUnpauseTimer"
   - "mcp__home_assistant__HassTimerStatus"
+
+# Crear un temporizador es libre solo con estos campos, cada uno de su tipo (lista cerrada, ADR-0015).
+# Con cualquier otro, conversation_command incluido, es una orden que Home Assistant ejecuta al vencer
+# sin pasar por el guardián: se confirma en cada turno, como toda intención que la política no conoce.
+temporizador_simple:
+  herramientas: ["mcp__home_assistant__HassStartTimer"]
+  campos:
+    hours: entero
+    minutes: entero
+    seconds: entero
+    name: texto
 
 # Intenciones de Assist (github.com/home-assistant/intents, intents.yaml) y el dominio que controlan.
 # Una intención Hass* que no está aquí es sensible, y cualquier otra herramienta es un script: ninguna de
