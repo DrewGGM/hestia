@@ -139,6 +139,7 @@ class _Destino:
     nombres: list[str]     # name de las herramientas de Assist
     lugares: list[str]     # área, piso o clase
     opacos: list[str]      # dispositivo o etiqueta
+    desconocida: bool = False  # una intención de Assist que la política no conoce
 
     def identificado(self) -> bool:
         """True si la llamada nombra cada cosa sobre la que actúa (sin áreas, clases ni "all")."""
@@ -212,8 +213,10 @@ def extraer_accion(tool_name: str, args: dict[str, Any], policy: Policy) -> tupl
 
     # MCP: Hermes registra mcp__<servidor>__<herramienta> (tests/hermes/nombres.json)
     short = tool_name.split("__")[-1]
-    # Los scripts expuestos a Assist aparecen como herramientas con su propio nombre.
-    if short.startswith("hestia_") or short.startswith("script_"):
+    # Los scripts expuestos a Assist aparecen como herramientas con su propio nombre. Lo que no es una
+    # intención conocida es un script: su dominio no sale de los argumentos, que el modelo puede inventar.
+    if short.startswith(("hestia_", "script_")) or (short not in policy.dominio_por_herramienta
+                                                   and not short.startswith("Hass")):
         return "script", short.removeprefix("script_"), None
     # Las intenciones sin servicio equivalente conservan su nombre: el mensaje de aprobación dice qué se pidió.
     service = {"HassTurnOn": "turn_on", "HassTurnOff": "turn_off", "HassToggle": "toggle"}.get(short, short)
@@ -262,7 +265,9 @@ class Guard:
 
     # ── decisión ───────────────────────────────────────────────
     def es_fisica(self, tool_name: str) -> bool:
-        return _match(tool_name, self.policy.herramientas_fisicas) and not _match(tool_name, self.policy.lectura_fisica)
+        # Un MCP de contenido ajeno no es físico aunque caiga en mcp__* (fuentes_no_confiables).
+        return (_match(tool_name, self.policy.herramientas_fisicas) and not _match(tool_name, self.policy.lectura_fisica)
+                and not _match(tool_name, self.policy.fuentes_no_confiables))
 
     def destino(self, tool_name: str, domain: Optional[str], service: Optional[str], args: dict[str, Any]) -> _Destino:
         todas = _entidades(args)
@@ -270,18 +275,22 @@ class Guard:
         generales = len(entidades) < len(todas)
         if domain == "script" and service and service not in (*_POR_NOMBRE, "reload"):
             entidades.append(f"script.{service}")  # script.regar o la herramienta script_regar de Assist
-        pedidos = args.get("domain")
+        corto = tool_name.split("__")[-1]
+        # Una intención que la política no conoce (o un script) no toma el dominio de los argumentos.
+        conocida = tool_name == "ha_call_service" or corto in self.policy.dominio_por_herramienta
+        pedidos = args.get("domain") if conocida else None
         pedidos = pedidos if isinstance(pedidos, list) else [pedidos]
         # También el dominio que controla la herramienta: HassClimateSetTemperature es clima diga lo que diga.
-        propio = None if tool_name == "ha_call_service" else self.policy.dominio_por_herramienta.get(tool_name.split("__")[-1])
+        propio = None if tool_name == "ha_call_service" else self.policy.dominio_por_herramienta.get(corto)
         dominios = {d for d in [domain, propio, *map(_minusculas, pedidos), *_dominios_de(entidades)] if d}
         return _Destino(dominios=dominios, entidades=entidades, generales=generales,
                         nombres=_textos(args, ("name",)), lugares=_textos(args, _LUGARES),
-                        opacos=_textos(args, _OPACOS) + (["?"] if _ilegible(args) else []))
+                        opacos=_textos(args, _OPACOS) + (["?"] if _ilegible(args) else []),
+                        desconocida=not conocida and domain != "script")
 
     def es_sensible(self, d: _Destino, domain: Optional[str], service: Optional[str]) -> bool:
         """Seguridad de la casa (acceso, alarma, gas, agua): se confirma siempre, turno por turno."""
-        if not d.dominios:
+        if not d.dominios or d.desconocida:
             return True  # sin dominio, Assist puede resolver el nombre a una cerradura
         del_dueno = self.sensibles_del_dueno()
         if del_dueno is None or {_sin_tildes(p) for p in del_dueno} & {_sin_tildes(i) for i in d.entidades + d.nombres}:

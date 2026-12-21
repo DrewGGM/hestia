@@ -119,36 +119,39 @@ delegacion:
 argumentos_bloqueados:
   text_to_speech: [output_path]
 
-# Herramientas que actúan sobre el mundo físico (Home Assistant).
+# Herramientas que actúan sobre el mundo físico (Home Assistant). Cualquier MCP de la actuadora cuenta
+# como físico, salvo los de fuentes_no_confiables: uno nuevo, o el de Home Assistant con otro nombre
+# (homeassistant, el de antes del ADR-0014), pide aprobación en vez de pasar libre.
 herramientas_fisicas:
   - "ha_call_service"
-  - "mcp__homeassistant__*"
+  - "mcp__*"
 
 # Herramientas físicas de solo lectura (nunca se bloquean).
-# get_prompt, list_prompts, list_resources y read_resource las añade Hermes a cada servidor MCP.
 lectura_fisica:
-  - "mcp__homeassistant__GetLiveContext"
-  - "mcp__homeassistant__GetDateTime"
-  - "mcp__homeassistant__HassGet*"              # estado, fecha, hora, clima
-  - "mcp__homeassistant__HassClimateGetTemperature"
-  - "mcp__homeassistant__HassNevermind"
-  - "mcp__homeassistant__HassRespond"
+  # Hermes las añade a cada servidor MCP.
+  - "mcp__*__get_prompt"
+  - "mcp__*__list_prompts"
+  - "mcp__*__list_resources"
+  - "mcp__*__read_resource"
+  - "mcp__home_assistant__GetLiveContext"
+  - "mcp__home_assistant__GetDateTime"
+  - "mcp__home_assistant__HassGet*"              # estado, fecha, hora, clima
+  - "mcp__home_assistant__HassClimateGetTemperature"
+  - "mcp__home_assistant__HassNevermind"
+  - "mcp__home_assistant__HassRespond"
   # Temporizadores del satélite: no tocan ningún dispositivo. HassStartTimer no está: su
   # conversation_command es una orden que Home Assistant ejecuta al vencer, sin pasar por aquí.
-  - "mcp__homeassistant__HassCancelTimer"
-  - "mcp__homeassistant__HassCancelAllTimers"
-  - "mcp__homeassistant__HassIncreaseTimer"
-  - "mcp__homeassistant__HassDecreaseTimer"
-  - "mcp__homeassistant__HassPauseTimer"
-  - "mcp__homeassistant__HassUnpauseTimer"
-  - "mcp__homeassistant__HassTimerStatus"
-  - "mcp__homeassistant__get_*"
-  - "mcp__homeassistant__list_*"
-  - "mcp__homeassistant__read_resource"
-  - "mcp__homeassistant__search_*"
+  - "mcp__home_assistant__HassCancelTimer"
+  - "mcp__home_assistant__HassCancelAllTimers"
+  - "mcp__home_assistant__HassIncreaseTimer"
+  - "mcp__home_assistant__HassDecreaseTimer"
+  - "mcp__home_assistant__HassPauseTimer"
+  - "mcp__home_assistant__HassUnpauseTimer"
+  - "mcp__home_assistant__HassTimerStatus"
 
 # Intenciones de Assist (github.com/home-assistant/intents, intents.yaml) y el dominio que controlan.
-# Una herramienta física que no está aquí ni trae "domain" se trata como sensible.
+# Una intención Hass* que no está aquí es sensible, y cualquier otra herramienta es un script: ninguna de
+# las dos toma el dominio de los argumentos, que el modelo puede inventar.
 dominio_por_herramienta:
   HassTurnOn: null          # se deduce de los argumentos; sin dominio → sensible
   HassTurnOff: null

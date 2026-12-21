@@ -62,8 +62,12 @@ for par in sys.argv[1:]:
 terminal="terminal.backend=ssh terminal.ssh_host=hestia-sandbox terminal.ssh_port=2222 terminal.ssh_user=hermes
   terminal.ssh_key=/opt/data/ssh/sandbox_ed25519 terminal.ssh_sync_files=false terminal.ssh_passthrough_env=false
   terminal.cwd=/workspace"
+# El MCP de Home Assistant viene apagado; se enciende si HASS_TOKEN está en .env. Solo en el perfil hestia:
+# el default no tiene al guardián.
+casa=""
+[ -z "${HESTIA_CON_HA:-}" ] || casa="mcp_servers.home_assistant.enabled=true"
 # shellcheck disable=SC2086 # $terminal es una lista de clave=valor sin espacios
-configurar "$perfil" $terminal
+configurar "$perfil" $terminal $casa
 
 # Los MCP de la lectora personal vienen apagados; se enciende el que tiene su credencial en .env.
 encender=""

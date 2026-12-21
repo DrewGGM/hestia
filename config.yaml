@@ -118,9 +118,11 @@ platforms:
 # (config/lectora-personal/config.yaml).
 mcp_servers:
   # Fase 2: MCP Server integrado de Home Assistant. Solo ve las entidades expuestas a Assist.
-  homeassistant:
+  # No se llama homeassistant: ese es el toolset del plugin homeassistant, y Hermes le daría al agente
+  # las herramientas del plugin en vez de las de este servidor (ADR-0014).
+  home_assistant:
     url: "${HASS_URL}/api/mcp"
     headers:
       Authorization: "Bearer ${HASS_TOKEN}"
-    enabled: false
+    enabled: false                 # hestia-init lo enciende si HASS_TOKEN está en .env
     timeout: 60

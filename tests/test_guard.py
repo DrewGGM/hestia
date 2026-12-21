@@ -18,7 +18,7 @@ sys.modules["guard"] = guard
 _spec.loader.exec_module(guard)
 
 _NOMBRES = json.loads((ROOT / "tests" / "hermes" / "nombres.json").read_text(encoding="utf-8"))
-HA = _NOMBRES["homeassistant"]["herramientas"]
+HA = _NOMBRES["home_assistant"]["herramientas"]
 GW = _NOMBRES["google_workspace"]["herramientas"]
 
 
@@ -120,9 +120,10 @@ def test_persiana_no_es_sensible(g):
 @pytest.mark.parametrize("tool,args", [
     ("ha_call_service", {"domain": "climate", "service": "set_temperature"}),
     (HA["HassTurnOn"], {"name": "Portón"}),
+    ("mcp__otro__HassLightSet", {"name": "Sala", "domain": ["light"]}),
 ])
 def test_politica_ilegible_todo_es_sensible(tool, args):
-    pg = guard.Guard(guard.Policy(herramientas_fisicas=["ha_call_service", "mcp__homeassistant__*"], sensibles=["*"]))
+    pg = guard.Guard(guard.Policy(herramientas_fisicas=["ha_call_service", "mcp__*"], sensibles=["*"]))
     assert pg.decidir(tool, args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
 
 
@@ -203,7 +204,7 @@ def test_terminal_y_archivos_contaminan(g, herramienta):
 
 
 def test_lecturas_de_home_assistant_no_contaminan(g):
-    for lectura in [HA["GetLiveContext"], *_NOMBRES["plugin_homeassistant"], *_NOMBRES["homeassistant"]["utilidades"]]:
+    for lectura in [HA["GetLiveContext"], *_NOMBRES["plugin_homeassistant"], *_NOMBRES["home_assistant"]["utilidades"]]:
         g.marcar_si_no_confiable(lectura, "s1")
     assert g.contaminada("s1") is None
     assert g.decidir(HA["HassTurnOff"], {"area": "Sala", "domain": ["light"]}, "s1") is None
@@ -224,7 +225,7 @@ def test_varios_dominios_manda_el_mas_estricto(g):
 
 
 def test_utilidades_mcp_de_home_assistant_son_lectura(g):
-    for utilidad in _NOMBRES["homeassistant"]["utilidades"]:
+    for utilidad in _NOMBRES["home_assistant"]["utilidades"]:
         assert g.decidir(utilidad, {}, "s1") is None, utilidad
 
 
@@ -381,7 +382,7 @@ def test_subagente_en_sesion_contaminada_pide_confirmacion(g):
 
 def test_varios_dominios_cuenta_la_regla_por_servicio():
     p = guard.Policy.from_dict({"libre": ["light", "switch"], "prohibido": ["switch.turn_on"]})
-    domain, service, _ = guard.extraer_accion("mcp__homeassistant__HassTurnOn", {"domain": ["light", "switch"]}, p)
+    domain, service, _ = guard.extraer_accion("mcp__home_assistant__HassTurnOn", {"domain": ["light", "switch"]}, p)
     assert (domain, service) == ("switch", "turn_on")
 
 
@@ -433,16 +434,16 @@ def test_sensibles_del_dueno_ilegibles_vuelven_todo_sensible():
 
 @pytest.mark.parametrize("intencion", ["HassCancelTimer", "HassGetWeather", "HassGetState", "HassTimerStatus"])
 def test_intenciones_de_lectura_y_temporizadores(g, intencion):
-    assert g.decidir(f"mcp__homeassistant__{intencion}", {"name": "x"}, "s1") is None
+    assert g.decidir(f"mcp__home_assistant__{intencion}", {"name": "x"}, "s1") is None
 
 
 def test_temporizador_con_orden_diferida_pide_aprobacion(g):
     args = {"minutes": 1, "conversation_command": "abre la puerta"}
-    assert g.decidir("mcp__homeassistant__HassStartTimer", args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
+    assert g.decidir("mcp__home_assistant__HassStartTimer", args, "s1", "t1")["rule_key"] == "hestia_guard:sensible:s1:t1"
 
 
 def test_intencion_de_lista_es_libre(g):
-    assert g.decidir("mcp__homeassistant__HassListAddItem", {"item": "leche", "name": "Compras"}, "s1") is None
+    assert g.decidir("mcp__home_assistant__HassListAddItem", {"item": "leche", "name": "Compras"}, "s1") is None
 
 
 def test_voz_no_escribe_en_el_disco_del_gateway(g):
@@ -451,5 +452,25 @@ def test_voz_no_escribe_en_el_disco_del_gateway(g):
 
 
 def test_script_propio_de_assist_recuerda_el_permiso(g):
-    d = g.decidir("mcp__homeassistant__script_regar_jardin", {}, "s1")
+    d = g.decidir("mcp__home_assistant__script_regar_jardin", {}, "s1")
     assert d["rule_key"] == "hestia_guard:script.regar_jardin:e:script.regar_jardin"
+
+
+@pytest.mark.parametrize("herramienta", ["mcp__home_assistant__regar_jardin", "mcp__home_assistant__search_luces"])
+def test_un_script_no_toma_el_dominio_de_los_argumentos(g, herramienta):
+    """Assist expone cada script con su propio nombre: decir que es una luz no lo vuelve libre."""
+    d = g.decidir(herramienta, {"domain": ["light"], "entity_id": "light.sala"}, "s1")
+    assert d["action"] == "approve" and "script." in d["message"]
+
+
+def test_intencion_nueva_es_sensible_aunque_diga_que_es_una_luz(g):
+    d = g.decidir("mcp__home_assistant__HassUnaNueva", {"domain": ["light"], "name": "Sala"}, "s1", "t1")
+    assert d["rule_key"] == "hestia_guard:sensible:s1:t1"
+
+
+def test_un_mcp_con_otro_nombre_sigue_bajo_el_guardian(g):
+    """El nombre de antes del ADR-0014, o un MCP nuevo de la actuadora, no pasa libre."""
+    assert g.decidir("mcp__homeassistant__HassTurnOn", {"name": "Puerta", "domain": ["lock"]}, "s1")["action"] == "block"
+    assert g.decidir("mcp__otro__abrir", {}, "s1")["action"] == "approve"
+    assert g.decidir("mcp__otro__read_resource", {"uri": "x"}, "s1") is None
+    assert g.decidir(GW["search_gmail_messages"], {"query": "x"}, "s1") is None

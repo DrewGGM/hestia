@@ -73,3 +73,11 @@ services:
   mcp-falso-n8n:
     <<: *mcp-falso
     command: ["n8n", "9002"]
+
+  # Home Assistant: Hestia lo encuentra en HASS_URL, del .env de la prueba.
+  mcp-falso-ha:
+    <<: *mcp-falso
+    command: ["home_assistant", "9003"]
+    environment:
+      HESTIA_MCP_LLAMADAS: /tmp/llamadas.jsonl
+      HESTIA_MCP_RUTA: /api/mcp

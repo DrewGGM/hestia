@@ -25,7 +25,7 @@ import yaml  # viene con Hermes
 
 ROOT = Path(__file__).resolve().parents[2]
 AQUI = Path(__file__).resolve().parent
-SERVIDORES = ("homeassistant", "google_workspace")
+SERVIDORES = ("home_assistant", "google_workspace")
 
 _home = Path(tempfile.mkdtemp(prefix="hestia-verificar-"))
 _llamadas = _home / "llamadas.jsonl"
@@ -143,7 +143,7 @@ def main() -> int:
     comprobar(nombres == esperados, f"los nombres MCP que registra Hermes coinciden con nombres.json: {nombres}")
     comprobar(errores == {"hestia_guard": None, "hestia_lectora": None}, f"Hermes carga los dos plugins sin error: {errores}")
 
-    ha = nombres["homeassistant"]["herramientas"]
+    ha = nombres["home_assistant"]["herramientas"]
     gw = nombres["google_workspace"]["herramientas"]
 
     def directiva(herramienta: str, args: dict, sesion: str):
@@ -173,7 +173,7 @@ def main() -> int:
 
     # Lectura: nunca se bloquea, y leer el estado de la casa no contamina la sesión (ADR-0008).
     comprobar(directiva(ha["GetLiveContext"], {}, "s1").action is None, "GetLiveContext es lectura libre")
-    for utilidad in nombres["homeassistant"]["utilidades"]:
+    for utilidad in nombres["home_assistant"]["utilidades"]:
         comprobar(directiva(utilidad, {}, "s1").action is None, f"{utilidad} (utilidad de Hermes) es lectura libre")
     handle_function_call(ha["GetLiveContext"], {}, session_id="s6", turn_id="t1")
     antes = len(_llamadas_hechas())

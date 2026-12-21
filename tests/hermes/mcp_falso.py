@@ -1,8 +1,9 @@
 """Servidor MCP falso: imita las herramientas de Home Assistant, Google Workspace, GitHub o n8n.
 
-Uso: python mcp_falso.py homeassistant|google_workspace|github|n8n [puerto]
-Sin puerto habla por stdio (verificar_plugins.py); con puerto, por HTTP en 0.0.0.0:<puerto>/mcp
-(probar_sandbox.py), y anota también las cabeceras Authorization y X-MCP-Readonly de cada petición.
+Uso: python mcp_falso.py home_assistant|google_workspace|github|n8n [puerto]
+Sin puerto habla por stdio (verificar_plugins.py); con puerto, por HTTP en 0.0.0.0:<puerto> y la ruta
+$HESTIA_MCP_RUTA (/mcp por omisión; probar_sandbox.py), y anota también las cabeceras Authorization y
+X-MCP-Readonly de cada petición.
 Cada llamada que llega de verdad se anota en $HESTIA_MCP_LLAMADAS (una línea JSON por llamada).
 Cada servidor tiene también una herramienta que escribe, para comprobar que la lectora personal no la
 registra. La descripción "falso:<nombre>" deja a verificar_plugins.py saber qué herramienta original hay
@@ -28,7 +29,7 @@ def _anotar(herramienta: str, **args) -> str:
     return "ok"
 
 
-if SERVIDOR == "homeassistant":
+if SERVIDOR == "home_assistant":
     # Los nombres y argumentos de la API Assist de Home Assistant (integración MCP Server).
     @mcp.tool(name="HassTurnOn", description="falso:HassTurnOn")
     def hass_turn_on(name: str = "", area: str = "", domain: list[str] | None = None) -> str:
@@ -108,6 +109,7 @@ if __name__ == "__main__":
     if len(sys.argv) > 2:
         import uvicorn
 
-        uvicorn.run(_con_cabeceras(mcp.streamable_http_app(host="0.0.0.0")), host="0.0.0.0", port=int(sys.argv[2]))
+        app = mcp.streamable_http_app(host="0.0.0.0", streamable_http_path=os.environ.get("HESTIA_MCP_RUTA", "/mcp"))
+        uvicorn.run(_con_cabeceras(app), host="0.0.0.0", port=int(sys.argv[2]))
     else:
         mcp.run()

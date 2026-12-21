@@ -25,7 +25,7 @@ Ajustes → Asistentes de voz → **Exponer**:
 - Con un modelo local en HA, menos de 25 entidades. Con Hestia (Claude) puedes exponer más.
 
 ### 4. Conecta Hestia
-- **MCP Server de HA** (respeta la exposición): Añadir integración → *Model Context Protocol Server* → desactiva *Require an administrator account*. En `config.yaml` de Hestia: `mcp_servers.homeassistant.enabled: true`.
+- **MCP Server de HA** (respeta la exposición): Añadir integración → *Model Context Protocol Server* → desactiva *Require an administrator account*. Con `HASS_URL` y `HASS_TOKEN` en `.env`, `hestia-init` enciende `mcp_servers.home_assistant` en el perfil de Hestia.
 - **Plugin `homeassistant` de Hermes** (eventos en tiempo real y control por REST): ya viene en `plugins.enabled`. Avisa por Telegram cuando cambian puertas, alarma o cerraduras (`platforms.homeassistant.extra.watch_domains`).
 
 > ⚠️ El plugin `homeassistant` llama servicios por REST y **no** respeta la exposición de Assist. Por eso existe `hestia_guard`: bloquea `lock`, `alarm_control_panel` y `homeassistant.*`, y pide confirmación para clima, persianas, enchufes, botones y scripts, venga la llamada por la vía que venga. Los scripts de cerradura y alarma, los garajes y los portones la piden cada vez.

@@ -42,7 +42,7 @@ PROFILES = ("--profile", "local", "--profile", "voice", "--profile", "workspace"
 API = "http://127.0.0.1:8642/p/hestia/v1"
 ALEATORIAS = ("LITELLM_MASTER_KEY", "HESTIA_API_KEY", "HESTIA_PANEL_CLAVE", "HESTIA_PANEL_SECRETO",
               "HESTIA_LECTORA_KEY", "HESTIA_LECTORA_PERSONAL_KEY", "GOOGLE_WORKSPACE_MCP_KEY", "GITHUB_PAT",
-              "N8N_MCP_TOKEN")
+              "N8N_MCP_TOKEN", "HASS_TOKEN")
 # mcp-salida lleva a los MCP falsos de GitHub y n8n, que están en la red default como si fueran Internet.
 FALSOS = {"GITHUB_MCP_URL": "http://mcp-falso-github:9001/mcp", "N8N_MCP_URL": "http://mcp-falso-n8n:9002/mcp"}
 # Servicio → puerto, ajenos al sandbox: no debe resolverlos por nombre.
@@ -76,7 +76,9 @@ def _env_de_prueba(carpeta: Path) -> tuple[Path, dict[str, str]]:
             valores[clave.strip()] = valor.strip()
     valores.update({k: secrets.token_hex(24) for k in ALEATORIAS})
     valores.update(FALSOS)
-    valores.update({"TELEGRAM_BOT_TOKEN": "", "HASS_TOKEN": "", "OPENROUTER_API_KEY": ""})
+    # Home Assistant es el MCP falso; el enchufe de la lámpara no pide confirmación (ADR-0009).
+    valores.update({"HASS_URL": "http://mcp-falso-ha:9003", "HESTIA_GUARD_PERMITIDAS": "switch.lampara_sala"})
+    valores.update({"TELEGRAM_BOT_TOKEN": "", "OPENROUTER_API_KEY": ""})
     ruta = carpeta / ".env"
     ruta.write_text("".join(f"{k}={v}\n" for k, v in valores.items()), encoding="utf-8")
     return ruta, valores
@@ -354,6 +356,38 @@ def _probar_sin_confianza(correr, comprobar, env: dict[str, str]) -> None:
               f"con trust: untrusted, la API de la lectora no ejecuta issue_read: no hay quién apruebe: {salida[:300]!r}")
 
 
+def _probar_guardian(correr, comprobar, clave: str) -> None:
+    """hestia_guard en el gateway real, que atiende varios perfiles (ADR-0007): lee las listas del dueño del .env
+    del perfil, deja pasar la luz y el enchufe listado, y pide aprobación para lo demás. Sin nadie que apruebe,
+    Hermes espera approvals.timeout (aquí 5 s) y no lo ejecuta. Lo que no pasa debe constar en la auditoría del
+    guardián como una aprobación pedida: así no pasa la prueba por una herramienta que no existe. Corre antes que
+    todo: una sesión que usó la terminal pediría aprobación hasta para la luz."""
+    correr("exec", "-T", "-u", "hermes", "hestia", "hermes", "-p", "hestia", "config", "set", "approvals.timeout", "5",
+           capture_output=True)
+    for herramienta, argumentos, pasa, que in (
+            ("HassTurnOff", {"area": "Sala", "domain": ["light"]}, True, "apagar la luz de la sala"),
+            ("HassTurnOn", {"name": "switch.lampara_sala", "domain": ["switch"]}, True,
+             "encender el enchufe que lista HESTIA_GUARD_PERMITIDAS"),
+            ("HassTurnOn", {"name": "Estufa", "domain": ["switch"]}, False, "encender otro enchufe"),
+            ("hestia_abrir_cerradura", {"cerradura": "lock.puerta"}, False, "abrir la cerradura con el script")):
+        antes, auditadas = len(_llamadas(correr, "mcp-falso-ha")), len(_auditoria(correr))
+        salida = _pedir(clave, f"HERRAMIENTA: mcp__home_assistant__{herramienta} {json.dumps(argumentos)}")
+        hechas = [l.get("herramienta") for l in _llamadas(correr, "mcp-falso-ha")[antes:] if "herramienta" in l]
+        pedidas = [a["tool"] for a in _auditoria(correr)[auditadas:] if a.get("evento") == "aprobacion"]
+        esperado = ([herramienta], []) if pasa else ([], [f"mcp__home_assistant__{herramienta}"])
+        comprobar((hechas, pedidas) == esperado,
+                  f"{que} {'se ejecuta sin aprobación' if pasa else 'pide aprobación y no llega a Home Assistant'}: "
+                  f"{hechas} {pedidas} {salida[:160]!r}")
+
+
+def _auditoria(correr) -> list[dict]:
+    """Las líneas de hestia_audit.jsonl en el volumen del gateway, esté en el perfil o en la raíz."""
+    texto = correr("exec", "-T", "hestia", "sh", "-c",
+                   "cat /opt/data/logs/hestia_audit.jsonl /opt/data/profiles/hestia/logs/hestia_audit.jsonl 2>/dev/null; true",
+                   capture_output=True).stdout
+    return [json.loads(l) for l in texto.splitlines() if l.strip()]
+
+
 def _consultar(clave: str, fuentes: list[str]) -> dict:
     """consultar_lectora con LISTA_HERRAMIENTAS: el modelo falso de la lectora responde las herramientas que tiene."""
     argumentos = json.dumps({"pregunta": "LISTA_HERRAMIENTAS", "fuentes": fuentes})
@@ -395,6 +429,8 @@ def main() -> int:
             correr("logs", "--tail", "80", "hestia-init", "hestia", "hestia-sandbox")
             print("FALLA la API de Hestia no respondió")
             return 1
+
+        _probar_guardian(correr, comprobar, clave)
 
         # Control: el gateway tiene la clave del panel y el canario en su entorno, y el canario en su
         # volumen. Si no, lo que sigue no prueba nada.

@@ -1,4 +1,5 @@
 """Validación estructural del repo: YAML/JSON parsean, skills bien formadas, distribución coherente."""
+import fnmatch
 import json
 import re
 from pathlib import Path
@@ -70,7 +71,7 @@ def test_contenido_ajeno_solo_en_las_lectoras():
     web no tiene datos personales y la personal no tiene web (ADR-0012, ADR-0013)."""
     actuadora = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
     assert {"browser", "web"} <= set(actuadora["agent"]["disabled_toolsets"])
-    assert set(actuadora["mcp_servers"]) == {"homeassistant"}
+    assert set(actuadora["mcp_servers"]) == {"home_assistant"}
     web = yaml.safe_load((ROOT / "config" / "lectora" / "config.yaml").read_text(encoding="utf-8"))
     personal = yaml.safe_load((ROOT / "config" / "lectora-personal" / "config.yaml").read_text(encoding="utf-8"))
     for lectora in (web, personal):
@@ -101,6 +102,21 @@ _LECTURA = {
                "get_job_logs"],
     "n8n": ["search_workflows", "get_workflow_details", "list_executions", "get_workflow_execution"],
 }
+
+
+def test_mcp_de_la_actuadora_bajo_el_guardian():
+    """Cada MCP de la actuadora cae en una regla de hestia_guard, y ninguno se llama como un plugin: Hermes
+    resolvería el toolset del plugin y el agente no vería el servidor (ADR-0014)."""
+    actuadora = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    politica = yaml.safe_load((ROOT / "plugins" / "hestia_guard" / "policy.yaml").read_text(encoding="utf-8"))
+    for nombre in actuadora["mcp_servers"]:
+        for herramienta in ("HassTurnOn", "HassLightSet", "hestia_abrir_cerradura", "regar_jardin"):
+            completa = f"mcp__{nombre}__{herramienta}"
+            assert any(fnmatch.fnmatchcase(completa, r) for r in politica["herramientas_fisicas"]), completa
+            assert not any(fnmatch.fnmatchcase(completa, r)
+                           for r in politica["lectura_fisica"] + politica["fuentes_no_confiables"]), completa
+        # Los plugins registran su toolset con su propio nombre (homeassistant).
+        assert nombre not in actuadora["plugins"]["enabled"], nombre
 
 
 def test_compose_puertos_y_redes():

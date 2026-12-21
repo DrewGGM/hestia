@@ -14,20 +14,20 @@
     ]
   },
   "hermes": "v1.0.7",
-  "homeassistant": {
+  "home_assistant": {
     "herramientas": {
-      "GetLiveContext": "mcp__homeassistant__GetLiveContext",
-      "HassClimateSetTemperature": "mcp__homeassistant__HassClimateSetTemperature",
-      "HassLightSet": "mcp__homeassistant__HassLightSet",
-      "HassTurnOff": "mcp__homeassistant__HassTurnOff",
-      "HassTurnOn": "mcp__homeassistant__HassTurnOn",
-      "hestia_abrir_cerradura": "mcp__homeassistant__hestia_abrir_cerradura"
+      "GetLiveContext": "mcp__home_assistant__GetLiveContext",
+      "HassClimateSetTemperature": "mcp__home_assistant__HassClimateSetTemperature",
+      "HassLightSet": "mcp__home_assistant__HassLightSet",
+      "HassTurnOff": "mcp__home_assistant__HassTurnOff",
+      "HassTurnOn": "mcp__home_assistant__HassTurnOn",
+      "hestia_abrir_cerradura": "mcp__home_assistant__hestia_abrir_cerradura"
     },
     "utilidades": [
-      "mcp__homeassistant__get_prompt",
-      "mcp__homeassistant__list_prompts",
-      "mcp__homeassistant__list_resources",
-      "mcp__homeassistant__read_resource"
+      "mcp__home_assistant__get_prompt",
+      "mcp__home_assistant__list_prompts",
+      "mcp__home_assistant__list_resources",
+      "mcp__home_assistant__read_resource"
     ]
   },
   "plugin_homeassistant": [

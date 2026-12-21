@@ -94,7 +94,7 @@ def register(ctx) -> None:
         policy = Policy.load(policy_path)
     except Exception as exc:  # política ilegible: modo más estricto
         log.error("hestia_guard: no pude leer %s (%s). Todo lo físico pedirá confirmación.", policy_path, exc)
-        policy = Policy(herramientas_fisicas=["ha_call_service", "mcp__homeassistant__*"], sensibles=["*"])
+        policy = Policy(herramientas_fisicas=["ha_call_service", "mcp__*"], sensibles=["*"])
     _guard = Guard(policy, audit_path=hermes_home() / "logs" / "hestia_audit.jsonl", permitidas=_permitidas,
                    sensibles_del_dueno=_sensibles_del_dueno)
 

@@ -83,11 +83,11 @@ Con esto, cuando le pidas a Hestia *"usa Claude Code para arreglar el test roto 
 - Para revocar el acceso: borra el token (`docker compose exec -u hermes hestia-sandbox rm /opt/data/secrets/claude_code_oauth_token`) y revócalo en claude.ai.
 
 ## Activar integraciones por fase
-Home Assistant va en `config.yaml`: cambia su `enabled: false` a `true` cuando tengas las credenciales. Lo que trae contenido ajeno lo leen las lectoras ([ADR-0013](adr/0013-dos-lectoras.md)): la web, `config/lectora/config.yaml`, y Google, GitHub y n8n, la **lectora personal**, `config/lectora-personal/config.yaml`. En la lectora personal no edites `enabled`: `hestia-init` enciende cada servidor cuando su credencial está en `.env`.
+En Docker no edites `enabled`: `hestia-init` enciende cada servidor cuando su credencial está en `.env`. En una instalación nativa no hay `hestia-init`: cambia `enabled` a `true` a mano. Home Assistant va en `config.yaml`. Lo que trae contenido ajeno lo leen las lectoras ([ADR-0013](adr/0013-dos-lectoras.md)): la web, `config/lectora/config.yaml`, y Google, GitHub y n8n, la **lectora personal**, `config/lectora-personal/config.yaml`.
 
 | Servidor | Dónde | Fase | Requiere |
 |---|---|---|---|
-| `homeassistant` | `config.yaml` | 2 | `HASS_URL`, `HASS_TOKEN`, la integración MCP Server en HA |
+| `home_assistant` | `config.yaml` | 2 | `HASS_URL`, `HASS_TOKEN`, la integración MCP Server en HA |
 | `google_workspace` | `config/lectora-personal/config.yaml` | 3 | profile `workspace`, `GOOGLE_OAUTH_*`, `USER_GOOGLE_EMAIL`, `GOOGLE_WORKSPACE_MCP_KEY` |
 | `github` | `config/lectora-personal/config.yaml` | 3 | `GITHUB_PAT` (fine-grained, solo lectura) |
 | `n8n` | `config/lectora-personal/config.yaml` | 3 | MCP de instancia activado en n8n 2.34 o más nueva, `N8N_MCP_URL`, `N8N_MCP_TOKEN` |

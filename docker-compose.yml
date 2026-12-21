@@ -56,7 +56,9 @@ services:
       API_SERVER_KEY: ${HESTIA_API_KEY:?Define HESTIA_API_KEY en .env}
       HESTIA_LECTORA_KEY: ${HESTIA_LECTORA_KEY:?Define HESTIA_LECTORA_KEY en .env}
       HESTIA_LECTORA_PERSONAL_KEY: ${HESTIA_LECTORA_PERSONAL_KEY:?Define HESTIA_LECTORA_PERSONAL_KEY en .env}
-      # Solo si están las credenciales: hestia-init enciende cada MCP de la lectora personal (ADR-0013).
+      # Solo si están las credenciales: hestia-init enciende el MCP de Home Assistant y cada MCP de la
+      # lectora personal (ADR-0013).
+      HESTIA_CON_HA: ${HASS_TOKEN:+si}
       HESTIA_CON_GOOGLE: ${GOOGLE_WORKSPACE_MCP_KEY:+si}
       HESTIA_CON_GITHUB: ${GITHUB_PAT:+si}
       HESTIA_CON_N8N: ${N8N_MCP_URL:+si}
