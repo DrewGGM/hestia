@@ -43,12 +43,14 @@ fi
 
 docker compose "$@" up -d --build
 if [ "$(uname -s)" = Linux ]; then
-  if [ "$(id -u)" = 0 ]; then
-    ./scripts/cortafuegos.sh
-  elif command -v sudo >/dev/null; then
-    sudo ./scripts/cortafuegos.sh
-  else
+  # En Docker Desktop o con Docker rootless las redes no están en este host y el script falla: no aplica.
+  cortafuegos=./scripts/cortafuegos.sh
+  [ "$(id -u)" = 0 ] || cortafuegos="sudo $cortafuegos"
+  if [ "$(id -u)" != 0 ] && ! command -v sudo >/dev/null; then
     echo "Aviso: sin root no cerré el host a las redes de Docker. Corre como root: ./scripts/cortafuegos.sh"
+  elif ! $cortafuegos; then
+    echo "Aviso: no cerré el host a las redes de Docker (arriba dice por qué). En Docker Desktop o rootless no aplica;"
+    echo "en un servidor, corrígelo y corre: sudo ./scripts/cortafuegos.sh"
   fi
 fi
 ./scripts/doctor.sh

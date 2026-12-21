@@ -56,8 +56,6 @@ services:
       API_SERVER_KEY: ${HESTIA_API_KEY:?Define HESTIA_API_KEY en .env}
       HESTIA_LECTORA_KEY: ${HESTIA_LECTORA_KEY:?Define HESTIA_LECTORA_KEY en .env}
       HESTIA_LECTORA_PERSONAL_KEY: ${HESTIA_LECTORA_PERSONAL_KEY:?Define HESTIA_LECTORA_PERSONAL_KEY en .env}
-      # Solo si están las credenciales: hestia-init enciende el MCP de Home Assistant y cada MCP de la
-      # lectora personal (ADR-0013).
       # Las del agente, que hestia-init pasa al .env de su perfil (la lista está también en hestia-init.sh).
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?Define LITELLM_MASTER_KEY en .env}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
@@ -77,6 +75,8 @@ services:
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       TZ: ${TZ:-}
       HESTIA_PANEL_URL: ${HESTIA_PANEL_URL:-}
+      # Solo si están las credenciales: hestia-init enciende el MCP de Home Assistant y cada MCP de la
+      # lectora personal (ADR-0013).
       HESTIA_CON_HA: ${HASS_TOKEN:+si}
       HESTIA_CON_GOOGLE: ${GOOGLE_WORKSPACE_MCP_KEY:+si}
       HESTIA_CON_GITHUB: ${GITHUB_PAT:+si}
@@ -416,7 +416,7 @@ services:
 networks:
   default:
   # Solo el gateway y el sandbox: la terminal del agente no resuelve LiteLLM ni los demás servicios.
-  # Sí sale a Internet y al host (ADR-0010).
+  # Sí sale a Internet, y al host salvo con scripts/cortafuegos.sh (ADR-0010, ADR-0018).
   sandbox:
   # El gateway, la lectora web y LiteLLM.
   lectora:

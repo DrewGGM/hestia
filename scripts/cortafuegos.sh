@@ -31,14 +31,14 @@ cerrar() {  # $1: iptables o ip6tables, $2: interfaz del bridge
   fi
   "$1" -A "$cadena" -i "$2" -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
 }
-preparar iptables
 v6=""
 if command -v ip6tables >/dev/null && ip6tables -L INPUT -n >/dev/null 2>&1; then
-  preparar ip6tables
   v6=si
 fi
 
+# Primero se buscan todas las interfaces: si falta una red o una interfaz, la cadena que ya había sigue entera.
 # google solo existe con el profile workspace.
+interfaces=""
 for red in sandbox lectora personal google; do
   if ! id=$(docker network inspect -f '{{.Id}}' "${proyecto}_$red" 2>/dev/null); then
     [ "$red" = google ] && continue
@@ -49,11 +49,17 @@ for red in sandbox lectora personal google; do
   interfaz=$(docker network inspect -f '{{with index .Options "com.docker.network.bridge.name"}}{{.}}{{end}}' "$id")
   [ -n "$interfaz" ] || interfaz=br-$(printf %.12s "$id")
   [ -e "/sys/class/net/$interfaz" ] || { echo "No encuentro la interfaz $interfaz de ${proyecto}_$red"; exit 1; }
-  cerrar iptables "$interfaz"
   if [ "$(docker network inspect -f '{{.EnableIPv6}}' "$id")" = true ] && [ -z "$v6" ]; then
     echo "La red ${proyecto}_$red tiene IPv6 y no hay ip6tables"
     exit 1
   fi
-  [ -z "$v6" ] || cerrar ip6tables "$interfaz"
-  echo "  $red ($interfaz) ya no abre conexiones al host"
+  interfaces="$interfaces $red:$interfaz"
+done
+
+preparar iptables
+[ -z "$v6" ] || preparar ip6tables
+for par in $interfaces; do
+  cerrar iptables "${par#*:}"
+  [ -z "$v6" ] || cerrar ip6tables "${par#*:}"
+  echo "  ${par%%:*} (${par#*:}) ya no abre conexiones al host"
 done

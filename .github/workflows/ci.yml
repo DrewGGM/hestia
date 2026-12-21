@@ -88,10 +88,12 @@ jobs:
       - name: la terminal del agente corre en el sandbox y la lectora queda aparte
         # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos,
         # ni por red el MCP de Google, Ollama o la lectora. Con el cortafuegos del host (ADR-0018), y la copia de
-        # seguridad de ida y vuelta.
+        # seguridad de ida y vuelta, cifrada con age.
         env:
           HESTIA_CORTAFUEGOS: "1"
-        run: python3 tests/hermes/probar_sandbox.py
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          python3 tests/hermes/probar_sandbox.py
 
   voz:
     # Las imágenes de Wyoming del profile voice, de verdad: descargan sus modelos y contestan por Wyoming

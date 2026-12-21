@@ -69,5 +69,35 @@ if docker compose exec -T -u hermes hestia-sandbox test -s /opt/data/secrets/cla
   ok "Claude Code con tu suscripción configurado (prueba: docker compose exec -u hermes hestia-sandbox claude-hestia --check)"
 else warn "Claude Code sin token (opcional): ./scripts/claude-code-login.sh"; fi
 
+# Las reglas de scripts/cortafuegos.sh siguen a las interfaces de las redes: un docker compose down y up las
+# recrea, y quedan sin regla hasta volver a correrlo (ADR-0018). Revisa IPv4; las reglas de IPv6 las pone el
+# mismo script en la misma pasada.
+if [ "$(uname -s)" = Linux ]; then
+  echo "─ Cortafuegos del host"
+  proyecto=${COMPOSE_PROJECT_NAME:-hestia}
+  interfaz_de() {
+    local id nombre
+    id=$(docker network inspect -f '{{.Id}}' "${proyecto}_$1" 2>/dev/null) || return 1
+    nombre=$(docker network inspect -f '{{with index .Options "com.docker.network.bridge.name"}}{{.}}{{end}}' "$id")
+    echo "${nombre:-br-${id:0:12}}"
+  }
+  ipt=()
+  if [ "$(id -u)" = 0 ]; then ipt=(iptables); elif sudo -n true 2>/dev/null; then ipt=(sudo -n iptables); fi
+  sandbox=$(interfaz_de sandbox || true)
+  if [ -z "$sandbox" ]; then warn "no encuentro la red ${proyecto}_sandbox: ¿la pila está arriba?"
+  elif [ ! -e "/sys/class/net/$sandbox" ]; then warn "las redes no están en este host (Docker Desktop o rootless): el cortafuegos no aplica"
+  elif [ ${#ipt[@]} = 0 ]; then warn "sin root no puedo revisar el cortafuegos: sudo -E ./scripts/doctor.sh"
+  elif ! reglas=$("${ipt[@]}" -S "HESTIA-$proyecto" 2>/dev/null); then fail "no está la cadena HESTIA-$proyecto: sudo ./scripts/cortafuegos.sh"
+  elif [ "$("${ipt[@]}" -S INPUT 2>/dev/null | sed -n 2p)" != "-A INPUT -j HESTIA-$proyecto" ]; then
+    fail "INPUT no salta primero a HESTIA-$proyecto (¿firewalld --reload?): sudo ./scripts/cortafuegos.sh"
+  else
+    for red in sandbox lectora personal google; do
+      interfaz=$(interfaz_de "$red") || continue  # google solo con el profile workspace
+      if grep -q -- "-i $interfaz -m conntrack" <<<"$reglas"; then ok "la red $red no abre conexiones al host"
+      else fail "la red $red ($interfaz) no tiene su regla: sudo ./scripts/cortafuegos.sh (¿recreaste las redes?)"; fi
+    done
+  fi
+fi
+
 echo
 [ "$FAILED" = 0 ] && echo "Todo bien ✔" || { echo "Hay problemas que resolver ✘"; exit 1; }

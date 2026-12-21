@@ -9,6 +9,23 @@ set -eu
 src=/opt/hestia-src
 perfil=/opt/data/profiles/hestia
 
+# Tras el túnel (profile remote), la Webapp necesita saber su dirección pública: solo acepta escrituras que
+# vengan de ella. Sin espacios ni comillas: va como un argumento de clave=valor.
+panel=""
+case "${HESTIA_PANEL_URL:-}" in
+  "") ;;
+  http://?*|https://?*)
+    case "${HESTIA_PANEL_URL#*://}" in
+      *[!A-Za-z0-9.:/_-]*)
+        echo "[hestia-init] HESTIA_PANEL_URL solo puede tener letras, números y . : / _ -: corrígelo en .env" >&2
+        exit 1 ;;
+    esac
+    panel="webapp.public_url=$HESTIA_PANEL_URL" ;;
+  *)
+    echo "[hestia-init] HESTIA_PANEL_URL debe empezar con https:// (o http://): corrígelo en .env" >&2
+    exit 1 ;;
+esac
+
 hermes profile install "$src" --force --yes
 
 # Al .env del perfil hestia pasan solo las claves que el agente usa, y solo si tienen valor. Las del panel,
@@ -25,24 +42,27 @@ del_agente="LITELLM_MASTER_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS TELEGRA
 cr=$(printf '\r')
 nl='
 '
+linea() {  # $1: clave, $2: valor; sin valor, no escribe nada
+  case "$2" in
+    "") ;;
+    *"$nl"*|*"$cr"*|*"'"*|*\\*|*'${'*)
+      echo "[hestia-init] $1 tiene un salto de línea, una comilla simple, una barra invertida o \${: corrígelo en .env" >&2
+      exit 1 ;;
+    *) printf "%s='%s'\n" "$1" "$2" ;;
+  esac
+}
 umask 077
+trap 'rm -f "$perfil/.env.nuevo"' EXIT  # si se detiene a medias, no deja claves en un archivo suelto
 {
   for clave in $del_agente; do
-    valor=$(printenv "$clave" || true)
-    case "$valor" in
-      "") ;;
-      *"$nl"*|*"$cr"*|*"'"*|*\\*|*'${'*)
-        echo "[hestia-init] $clave tiene un salto de línea, una comilla simple, una barra invertida o \${: corrígelo en .env" >&2
-        exit 1 ;;
-      *) printf "%s='%s'\n" "$clave" "$valor" ;;
-    esac
+    linea "$clave" "$(printenv "$clave" || true)"
   done
-  printf '%s\n' "LITELLM_BASE_URL=http://litellm:4000/v1" \
-    "HESTIA_LECTORA_URL=http://hestia-lectora:8642" \
-    "HESTIA_LECTORA_KEY=$HESTIA_LECTORA_KEY" \
-    "HESTIA_LECTORA_PERSONAL_URL=http://hestia-lectora-personal:8642" \
-    "HESTIA_LECTORA_PERSONAL_KEY=$HESTIA_LECTORA_PERSONAL_KEY" \
-    "API_SERVER_KEY=$API_SERVER_KEY"
+  linea LITELLM_BASE_URL http://litellm:4000/v1
+  linea HESTIA_LECTORA_URL http://hestia-lectora:8642
+  linea HESTIA_LECTORA_KEY "$HESTIA_LECTORA_KEY"
+  linea HESTIA_LECTORA_PERSONAL_URL http://hestia-lectora-personal:8642
+  linea HESTIA_LECTORA_PERSONAL_KEY "$HESTIA_LECTORA_PERSONAL_KEY"
+  linea API_SERVER_KEY "$API_SERVER_KEY"
 } > "$perfil/.env.nuevo"
 mv "$perfil/.env.nuevo" "$perfil/.env"
 
@@ -102,11 +122,6 @@ fi
 
 # Perfil default: la misma terminal, sin navegador ni web (como config.yaml) y la Webapp, que es del
 # gateway.
-# shellcheck disable=SC2086
-# Tras el túnel (profile remote), la Webapp necesita saber su dirección pública: solo acepta escrituras que
-# vengan de ella.
-panel=""
-[ -z "${HESTIA_PANEL_URL:-}" ] || panel="webapp.public_url=$HESTIA_PANEL_URL"
 # shellcheck disable=SC2086
 configurar /opt/data $terminal 'agent.disabled_toolsets=["browser","web"]' webapp.enabled=true webapp.host=0.0.0.0 webapp.port=9120 $panel
 echo "[hestia-init] perfil hestia listo"

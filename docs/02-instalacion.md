@@ -58,7 +58,7 @@ En Linux, un contenedor llega al host por la IP del bridge de su red, también d
 ```bash
 sudo ./scripts/cortafuegos.sh
 ```
-Rechaza lo que entra al host por los bridges de las redes del sandbox, las lectoras y el MCP de Google (salvo respuestas a conexiones del host), en la cadena `HESTIA-hestia`. El gateway sale por la red `default` (`gw_priority`, de un Docker Engine reciente: se probó con el 29) y sigue llegando a Home Assistant por `host.docker.internal` o la IP de la LAN. Las reglas no sobreviven a un reinicio ni a `docker compose down`, que recrea las redes: no las guardes con `netfilter-persistent` (guardaría también las cadenas de Docker, y en Ubuntu choca con ufw); deja que systemd vuelva a correr el script después de Docker:
+Rechaza lo que entra al host por los bridges de las redes del sandbox, las lectoras y el MCP de Google (salvo respuestas a conexiones del host), en la cadena `HESTIA-hestia`. El gateway sale por la red `default` (`gw_priority`, de un Docker Engine reciente: se probó con el 29) y sigue llegando a Home Assistant por `host.docker.internal` o la IP de la LAN. Las reglas no sobreviven a un reinicio ni a `docker compose down`, que recrea las redes: no las guardes con `netfilter-persistent` (guardaría también las cadenas de Docker, y en Ubuntu choca con ufw); deja que systemd vuelva a correr el script después de Docker. Que corra una copia de root, no la del repo (quien pueda escribir en el repo tendría root en el siguiente arranque): `sudo install -o root -g root -m 755 scripts/cortafuegos.sh /usr/local/sbin/hestia-cortafuegos`, y repítelo cuando el script cambie.
 ```ini
 # /etc/systemd/system/hestia-cortafuegos.service
 [Unit]
@@ -67,20 +67,20 @@ Requires=docker.service
 [Service]
 Type=oneshot
 ExecStartPre=/bin/sleep 20
-ExecStart=/ruta/a/hestia/scripts/cortafuegos.sh
+ExecStart=/usr/local/sbin/hestia-cortafuegos
 Restart=on-failure
 RestartSec=15
 [Install]
 WantedBy=multi-user.target
 ```
-`sudo systemctl enable --now hestia-cortafuegos`, y vuelve a correrlo (`sudo systemctl start hestia-cortafuegos`) después de un `docker compose down` y `up` ([ADR-0018](adr/0018-instalacion-respaldos-y-cortafuegos.md)). Si el DNS de tu red es el propio host (Pi-hole o dnsmasq en su IP), los contenedores de esas redes que le pregunten directo quedan sin respuesta; el DNS de Docker no pasa por ahí. Un `firewalld --reload` con el backend de iptables borra el salto a la cadena: vuelve a correr el script. En Docker Desktop no aplica: el host es la VM de Docker.
+`sudo systemctl enable --now hestia-cortafuegos`, y vuelve a correrlo (`sudo systemctl start hestia-cortafuegos`) después de un `docker compose down` y `up`: `sudo -E ./scripts/doctor.sh` avisa si una red quedó sin su regla o si INPUT ya no salta a la cadena (con SOPS: `sops exec-env secrets.enc.env 'sudo -E ./scripts/doctor.sh'`) ([ADR-0018](adr/0018-instalacion-respaldos-y-cortafuegos.md)). Si el DNS de tu red es el propio host (Pi-hole o dnsmasq en su IP), los contenedores de esas redes que le pregunten directo quedan sin respuesta; el DNS de Docker no pasa por ahí. Un `firewalld --reload` con el backend de iptables borra el salto a la cadena: vuelve a correr el script. En Docker Desktop no aplica: el host es la VM de Docker.
 
 ### Copias de seguridad
 ```bash
 HESTIA_RESPALDO_AGE=<tu clave pública de age> ./scripts/respaldo.sh      # → respaldos/hestia-<fecha>.zip.age
 ./scripts/restaurar.sh respaldos/hestia-<fecha>.zip.age
 ```
-`respaldo.sh` corre `hermes backup` en el gateway: memoria, skills, sesiones, cron, el `.env` de cada perfil y la llave SSH con la que el gateway entra al sandbox, con las bases SQLite copiadas de forma consistente. Con `HESTIA_RESPALDO_AGE` el zip pasa cifrado del contenedor al archivo; sin ella queda en claro (trae secretos). `restaurar.sh` detiene el gateway, le pasa la copia a `hermes import` por la entrada estándar en un contenedor aparte y vuelve a levantar `hestia-init` y el gateway, también si la importación falla; la configuración vuelve a salir del repo. No entran el token de Claude Code (`claude-code-login.sh` lo vuelve a poner), los volúmenes de las lectoras (se rehacen solos) ni Home Assistant: usa sus copias automáticas (Ajustes → Sistema → Copias de seguridad). Programa la copia con cron, p. ej. `0 3 * * * cd /ruta/hestia && HESTIA_RESPALDO_AGE=age1... ./scripts/respaldo.sh`; con SOPS, dentro de `sops exec-env secrets.enc.env '...'` y con `SOPS_AGE_KEY_FILE` apuntando a la llave.
+`respaldo.sh` corre `hermes backup` en el gateway: memoria, skills, sesiones, cron, el `.env` de cada perfil y la llave SSH con la que el gateway entra al sandbox, con las bases SQLite copiadas de forma consistente. Con `HESTIA_RESPALDO_AGE` el zip pasa cifrado del contenedor al archivo; sin ella queda en claro (trae secretos). `restaurar.sh` detiene el gateway, le pasa la copia a `hermes import` por la entrada estándar en un contenedor aparte y vuelve a levantar `hestia-init` y el gateway, también si la importación falla; la configuración vuelve a salir del repo. `hermes import` sobrescribe lo que trae la copia pero no borra lo que se creó después (una skill nueva, p. ej.): si restauras para deshacer un incidente, revisa y borra eso a mano. No entran el token de Claude Code (`claude-code-login.sh` lo vuelve a poner), los volúmenes de las lectoras (se rehacen solos) ni Home Assistant: usa sus copias automáticas (Ajustes → Sistema → Copias de seguridad). Programa la copia con cron, p. ej. `0 3 * * * cd /ruta/hestia && HESTIA_RESPALDO_AGE=age1... ./scripts/respaldo.sh`; con SOPS, dentro de `sops exec-env secrets.enc.env '...'` y con `SOPS_AGE_KEY_FILE` apuntando a la llave.
 
 Verifica:
 ```bash

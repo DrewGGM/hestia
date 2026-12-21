@@ -29,6 +29,7 @@ import json
 import os
 import secrets
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -392,10 +393,11 @@ def _probar_sin_confianza(correr, comprobar, env: dict[str, str]) -> None:
 
 def _probar_guardian(correr, comprobar, clave: str) -> None:
     """hestia_guard en el gateway real, que atiende varios perfiles (ADR-0007): lee las listas del dueño del .env
-    del perfil, deja pasar la luz y el enchufe listado, y pide aprobación para lo demás. Sin nadie que apruebe,
-    Hermes espera approvals.timeout (aquí 5 s) y no lo ejecuta. Lo que no pasa debe constar en la auditoría del
+    del perfil, deja pasar la luz y el enchufe listado, y pide aprobación para lo demás. Una petición sin stream no
+    tiene quién apruebe: Hermes la deniega en el acto (approvals.unattended_mode) y no la ejecuta. Lo que no pasa debe constar en la auditoría del
     guardián como una aprobación pedida: así no pasa la prueba por una herramienta que no existe. Corre antes que
     todo: una sesión que usó la terminal pediría aprobación hasta para la luz."""
+    # Si alguna aprobación esperara (con stream, Hermes espera a que el cliente conteste), que no pase de 5 s.
     correr("exec", "-T", "-u", "hermes", "hestia", "hermes", "-p", "hestia", "config", "set", "approvals.timeout", "5",
            capture_output=True)
     for herramienta, argumentos, pasa, que in (
@@ -458,7 +460,7 @@ def _probar_puente(correr, comprobar, clave: str) -> None:
     salida = _pedir(clave, f"EJECUTA: touch /tmp/puente-{sufijo}", personal)
     comprobar(not existe(f"/tmp/puente-{sufijo}") and pedidas(auditadas) == ["terminal"],
               f"tras leer el calendario, la terminal no corre un comando sin aprobación: {salida[:160]!r}")
-    # El subagente corre aparte, con su propio session_id: pide la aprobación, espera approvals.timeout (5 s) y no corre.
+    # El subagente corre aparte, con su propio session_id: pide la aprobación, nadie puede darla y no corre.
     auditadas = len(_auditoria(correr))
     _pedir(clave, "HERRAMIENTA: delegate_task " + json.dumps({"goal": f"EJECUTA: touch /tmp/sub-{sufijo}"}), personal)
     pidio = esperar(lambda: "terminal" in pedidas(auditadas))
@@ -511,8 +513,15 @@ def _probar_respaldo(correr, comprobar, clave: str, compose: list[str], entorno:
     correr("exec", "-T", "-u", "hermes", "hestia", "sh", "-c", f"mkdir -p {Path(memoria).parent.as_posix()} && echo {marca} >> {memoria}")
     carpeta = Path(tempfile.mkdtemp(prefix="hestia-respaldo-"))
     scripts = {**entorno, "HESTIA_COMPOSE": " ".join(compose)}  # los scripts la parten por espacios
+    if shutil.which("age-keygen"):  # en el CI, cifrada con age; sin age, en claro
+        llave = carpeta / "llave.txt"
+        subprocess.run(["age-keygen", "-o", str(llave)], check=True, capture_output=True)
+        publica = subprocess.run(["age-keygen", "-y", str(llave)], check=True, capture_output=True, text=True).stdout.strip()
+        scripts.update({"HESTIA_RESPALDO_AGE": publica, "HESTIA_RESPALDO_LLAVE": str(llave)})
     hecho = subprocess.run(["sh", "scripts/respaldo.sh", carpeta.as_posix()], cwd=ROOT, env=scripts, capture_output=True, text=True)
-    copias = sorted(carpeta.glob("hestia-*.zip"))
+    copias = sorted(carpeta.glob("hestia-*.zip*"))
+    comprobar(not shutil.which("age-keygen") or [c.suffix for c in copias] == [".age"],
+              f"con HESTIA_RESPALDO_AGE la copia sale cifrada: {[c.name for c in copias]}")
     comprobar(hecho.returncode == 0 and len(copias) == 1, f"respaldo.sh deja una copia: {hecho.stdout}{hecho.stderr[-300:]}")
     if not copias:
         return
