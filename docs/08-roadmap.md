@@ -4,6 +4,19 @@ Cada fase deja algo **usable**. Hestia sirve desde la fase 1. Las siguientes sum
 
 Marcado ✅ solo lo que se ejecutó (en el CI o en la pila de prueba con modelos y servidores falsos). Lo que pide cuentas, hardware o la casa real está construido y queda sin marcar, con *pendiente de verificación manual*.
 
+## Pendiente de verificación manual o con cuentas
+Todo esto está construido y probado con falsos; falta hacerlo una vez con lo real. Es la lista completa: las fases de abajo remiten aquí.
+
+1. **Primera conversación con una key real de OpenRouter** (`OPENROUTER_API_KEY`): que Hestia responda, use sus skills y diga por Telegram lo que el guardián bloquea ([03-configuracion.md](03-configuracion.md)).
+2. **Home Assistant real** ([05-domotica.md](05-domotica.md), ADR-0014, ADR-0015): que su MCP conecte con el usuario `hestia`, cómo nombra los scripts `script.hestia_*` como herramientas, si expone `HassStartTimer` con los campos de la lista cerrada (puede ocultarlo si ningún dispositivo maneja temporizadores), y la aprobación "por esta sesión" desde Telegram con un modelo real.
+3. **Integración llama.cpp de Home Assistant contra Hestia y satélites Voice PE** ([04-voz.md](04-voz.md), ADR-0016): que no inyecte herramientas con "Controlar Home Assistant" vacío, si manda las peticiones con stream o sin él (sin stream, lo que pide aprobación se deniega en el acto; con stream, tras `approvals.timeout`), cuánto espera antes de cortar, y las dos wake words por pipeline.
+4. **Voz en el PC**: el voice mode de Hermes nativo, con micrófono ([04-voz.md](04-voz.md#2-pc-voice-mode-de-hermes)).
+5. **Cuentas de Google, GitHub y n8n** en la lectora personal, incluida la autorización de Google con el navegador (`scripts/google-autorizar.sh`, [03-configuracion.md](03-configuracion.md#autorizar-tu-cuenta-de-google)) ([ADR-0013](adr/0013-dos-lectoras.md)).
+6. **Acceso remoto**: Tailscale en el host con sus ACL, y Cloudflare Tunnel con Access delante de la Webapp y `HESTIA_PANEL_URL` ([ADR-0020](adr/0020-perfil-remoto.md)).
+7. **Restaurar una copia en otra máquina** (`scripts/restaurar.sh`; en el CI se probó la ida y vuelta en la misma) ([ADR-0018](adr/0018-instalacion-respaldos-y-cortafuegos.md)).
+8. **El cortafuegos en un host con Home Assistant** (`scripts/cortafuegos.sh` con el profile `home` o un HA en el mismo host): que el gateway siga llegando a HA y el sandbox y las lectoras no, y que el servicio de systemd lo rehaga tras reiniciar ([02-instalacion.md](02-instalacion.md#cortafuegos-del-host-linux)).
+9. **Delegar en Claude Code con la suscripción** (`scripts/claude-code-login.sh` y la skill `delegar-claude-code`, ADR-0005): pide la cuenta de Claude.
+
 ## Fase 0: Fundaciones ✅
 - [x] Investigación profunda y verificada ([00-investigacion.md](00-investigacion.md))
 - [x] Arquitectura y ADRs

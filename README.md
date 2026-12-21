@@ -141,7 +141,7 @@ Un asistente que lee tu correo **y** abre tu puerta es un objetivo. Esto es lo q
 
 ## Estado
 
-🚧 **Construido y probado con falsos; falta verificarlo con cuentas y con la casa.** Están la distribución de Hermes, las skills, el guardián, las dos lectoras, la voz (Wyoming), el panel, SOPS, las copias de seguridad, el instalador y el cortafuegos del host, todo probado en CI con modelos y servidores falsos. Falta la primera conversación con una key real, Home Assistant y los satélites reales, las cuentas de Google, GitHub y n8n, y el acceso remoto. Ver el [roadmap](docs/08-roadmap.md).
+🚧 **Construido y probado con falsos; falta verificarlo con cuentas y con la casa.** Están la distribución de Hermes, las skills, el guardián, las dos lectoras, la voz (Wyoming), el panel, SOPS, las copias de seguridad, el instalador y el cortafuegos del host, todo probado en CI con modelos y servidores falsos. Falta la primera conversación con una key real, Home Assistant y los satélites reales, las cuentas de Google, GitHub y n8n, y el acceso remoto: la lista completa está en [Pendiente de verificación manual o con cuentas](docs/08-roadmap.md#pendiente-de-verificación-manual-o-con-cuentas).
 
 ## Desarrollo
 
