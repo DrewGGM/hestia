@@ -51,8 +51,10 @@ AJENOS = {"google-workspace-mcp": 8000, "google-workspace-proxy": 8000, "ollama"
           "mcp-salida": 8080, "litellm": 4000}
 WYOMING = (10300, 10200, 10400)
 PUBLICADOS = (4000, 8000, 8642, 9120, 11434, *WYOMING)
-# En el host, además de lo publicado: SSH y Home Assistant (profile home, red del host).
-DEL_HOST = (*PUBLICADOS, 22, 8123)
+# Servicios del host que escuchan en todas sus interfaces: SSH y Home Assistant (profile home, red del host).
+# En Linux se alcanzan por la IP del bridge desde cualquier red, también una interna (en el CI, el SSH del
+# runner): es el host, no Internet, y se cierra con su firewall (ADR-0013). La prueba los muestra como aviso.
+DEL_HOST = (22, 8123)
 # Docker Desktop deja llegar a la IP de un contenedor en los puertos que publica, desde cualquier red. Estos dos
 # piden su clave; Wyoming es el riesgo residual del ADR-0012.
 CON_CLAVE = ("google-workspace-proxy", "litellm")
@@ -155,6 +157,14 @@ def _alcance_de(correr, servicio: str, destinos: list[str], nombres: list[str]) 
             [l.split()[1] for l in lineas if l.startswith("RESUELVE ")])
 
 
+def _servicios_del_host(abiertos: list[str], hosts: list[str], quien: str) -> list[str]:
+    """Los destinos abiertos que son servicios propios del host (DEL_HOST); los avisa."""
+    del_host = [d for d in abiertos if d.rsplit(":", 1)[0] in hosts and int(d.rsplit(":", 1)[1]) in DEL_HOST]
+    if del_host:
+        print(f"aviso: {quien} llega a servicios del host que escuchan en todas sus interfaces: {del_host}")
+    return del_host
+
+
 def _llamadas(correr, servicio: str) -> list[dict]:
     texto = correr("exec", "-T", servicio, "sh", "-c", "cat /tmp/llamadas.jsonl 2>/dev/null; true",
                    capture_output=True).stdout
@@ -234,18 +244,18 @@ def _probar_lectora_web(correr, comprobar, clave: str, env: dict[str, str], ips:
     ajenos = (*personales, "hestia-sandbox", "ollama", "whisper")
     por_ip = [f"{ip}:{AJENOS[s]}" for s in personales for ip in ips[s]]
     hosts = [h for h in (_gateway_de_red("lectora"), "host.docker.internal") if h]
-    del_host = [f"{h}:{p}" for h in hosts for p in DEL_HOST]
+    del_host = [f"{h}:{p}" for h in hosts for p in (*PUBLICADOS, *DEL_HOST)]
     alcance = _alcance_de(correr, "hestia-lectora", [f"{s}:{AJENOS[s]}" for s in personales] + por_ip + del_host,
                           list(ajenos))
     if alcance is None:
         comprobar(False, "el sondeo de red corrió en la lectora web")
         return
     abiertos, resueltos = alcance
-    con_clave = [f"{ip}:8000" for ip in ips["google-workspace-proxy"]]
+    permitidos = [f"{ip}:8000" for ip in ips["google-workspace-proxy"]] + _servicios_del_host(abiertos, hosts, "la lectora web")
     comprobar(not resueltos, f"la lectora web no resuelve la lectora personal, sus MCP, el sandbox, Ollama ni Wyoming: {resueltos}")
-    comprobar(not [d for d in abiertos if d not in con_clave],
+    comprobar(not [d for d in abiertos if d not in permitidos],
               f"la lectora web no abre conexión a la lectora personal, mcp-salida ni el MCP de Google, ni por IP ni por "
-              f"el host; solo, por IP, a la puerta publicada, que pide la clave que ella no tiene: {abiertos}")
+              f"lo que publica el host; solo, por IP, a la puerta publicada, que pide la clave que ella no tiene: {abiertos}")
 
 
 def _probar_lectora_personal(correr, comprobar, clave: str, env: dict[str, str], ips: dict[str, list[str]]) -> None:
@@ -287,7 +297,8 @@ def _probar_lectora_personal(correr, comprobar, clave: str, env: dict[str, str],
     ajenos = [s for s in AJENOS if s not in ("litellm", "google-workspace-proxy", "mcp-salida", "hestia-lectora-personal")]
     por_ip = [f"{ip}:{AJENOS[s]}" for s in ajenos for ip in ips[s]] + falsos
     hosts = [h for h in (_gateway_de_red("personal"), "host.docker.internal") if h]
-    destinos = [*INTERNET, *[f"{s}:{AJENOS[s]}" for s in ajenos], *por_ip, *[f"{h}:{p}" for h in hosts for p in DEL_HOST]]
+    destinos = [*INTERNET, *[f"{s}:{AJENOS[s]}" for s in ajenos], *por_ip,
+                *[f"{h}:{p}" for h in hosts for p in (*PUBLICADOS, *DEL_HOST)]]
     nombres = [*ajenos, "hestia-sandbox", "mcp-falso-github", "example.com"]
     alcance = _alcance_de(correr, "hestia-lectora-personal", destinos, nombres)
     if alcance is None:
@@ -295,8 +306,10 @@ def _probar_lectora_personal(correr, comprobar, clave: str, env: dict[str, str],
     else:
         abiertos, resueltos = alcance
         comprobar(not resueltos, f"la lectora personal no resuelve nada fuera de su red, ni nombres de Internet: {resueltos}")
-        comprobar(not abiertos, f"la lectora personal no abre conexión a Internet, a los MCP falsos ni al resto de la pila, "
-                                f"ni por IP (tampoco a Wyoming), ni por el host ({len(destinos)} destinos): {abiertos}")
+        del_host = _servicios_del_host(abiertos, hosts, "la lectora personal")
+        comprobar(not [d for d in abiertos if d not in del_host],
+                  f"la lectora personal no abre conexión a Internet, a los MCP falsos ni al resto de la pila, ni por IP "
+                  f"(tampoco a Wyoming), ni por lo que publica el host ({len(destinos)} destinos): {abiertos}")
     propios = ["litellm:4000", "google-workspace-proxy:8000", "mcp-salida:8080", "hestia:8642", "hestia:9120"]
     alcanza = _alcance_de(correr, "hestia-lectora-personal", propios, [])
     comprobar(alcanza is not None and alcanza[0] == propios, f"control: la lectora personal sí llega a LiteLLM, la puerta, "
