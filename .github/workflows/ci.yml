@@ -24,6 +24,14 @@ jobs:
           docker compose config -q
           docker compose -f docker-compose.yml -f compose.gpu.yaml \
             --profile local --profile voice --profile home --profile workspace --profile remote config -q
+      - name: instalar.sh crea un .env sin claves de ejemplo
+        run: |
+          copia=$(mktemp -d)
+          git ls-files -z | xargs -0 cp --parents -t "$copia"
+          (cd "$copia" && ./scripts/instalar.sh)
+          test "$(stat -c %a "$copia/.env")" = 600
+          if grep -n cambia-esto "$copia/.env"; then exit 1; fi
+          grep -q '^LITELLM_MASTER_KEY=sk-' "$copia/.env"
       - name: shellcheck
         run: shellcheck -S warning scripts/*.sh docker/*.sh config/*/*.sh
       - name: mcp-salida no arranca con una URL que se colaría en su Caddyfile
@@ -79,7 +87,10 @@ jobs:
             grep -E "hestia_lectora +[^ ]+ enabled" /tmp/plugins.txt'
       - name: la terminal del agente corre en el sandbox y la lectora queda aparte
         # La pila completa con un modelo falso: desde la terminal y read_file no se alcanzan los secretos,
-        # ni por red el MCP de Google, Ollama o la lectora.
+        # ni por red el MCP de Google, Ollama o la lectora. Con el cortafuegos del host (ADR-0018), y la copia de
+        # seguridad de ida y vuelta.
+        env:
+          HESTIA_CORTAFUEGOS: "1"
         run: python3 tests/hermes/probar_sandbox.py
 
   voz:

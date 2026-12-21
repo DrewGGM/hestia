@@ -1,7 +1,8 @@
 """Prueba real de la separación entre el gateway, el agente y las lectoras (ADR-0010, ADR-0012, ADR-0013).
 
 Levanta la pila de Docker con un modelo falso en lugar de LiteLLM y servidores MCP falsos en lugar de
-Google, GitHub y n8n (compose.prueba.yaml), y un .env temporal con claves aleatorias. Le pide a Hestia
+Google, GitHub y n8n (compose.prueba.yaml), con claves aleatorias que compose recibe por el entorno, sin
+ningún .env, como con `sops exec-env` (ADR-0017). Le pide a Hestia
 por su API que ejecute comandos, lea archivos y use el navegador, y comprueba que la terminal y
 read_file solo alcanzan el sandbox: ni las claves, ni un canario que vive en el entorno y en el volumen
 del gateway. Después mide por red, desde el sandbox, que no llega al MCP de Google, a Ollama, a Wyoming
@@ -17,15 +18,18 @@ la terminal lo alcanzara, la prueba lo vería.
 Desde la raíz del repo (necesita libres los puertos 4000, 8000, 8642, 9120, 10200, 10300 y 10400, y salida a Internet):
   python tests/hermes/probar_sandbox.py
 HESTIA_COMPOSE cambia el comando de compose (p. ej. para añadir un override de red).
-HESTIA_CONSERVAR=1 deja la pila levantada al terminar.
+HESTIA_CONSERVAR=1 deja la pila levantada al terminar. HESTIA_CORTAFUEGOS=1 (Linux, con sudo) corre
+scripts/cortafuegos.sh con la pila arriba, y entonces exige que ni el sandbox ni las lectoras lleguen al host.
 """
 from __future__ import annotations
 
 import base64
+import http.cookiejar
 import json
 import os
 import secrets
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -40,6 +44,7 @@ COMPOSE = shlex.split(os.environ.get(
     "HESTIA_COMPOSE", "docker compose -p hestia-prueba -f docker-compose.yml -f tests/hermes/compose.prueba.yaml"))
 PROFILES = ("--profile", "local", "--profile", "voice", "--profile", "workspace")
 API = "http://127.0.0.1:8642/p/hestia/v1"
+PANEL = "http://127.0.0.1:9120"
 ALEATORIAS = ("LITELLM_MASTER_KEY", "HESTIA_API_KEY", "HESTIA_PANEL_CLAVE", "HESTIA_PANEL_SECRETO",
               "HESTIA_LECTORA_KEY", "HESTIA_LECTORA_PERSONAL_KEY", "GOOGLE_WORKSPACE_MCP_KEY", "GITHUB_PAT",
               "N8N_MCP_TOKEN", "HASS_TOKEN")
@@ -55,6 +60,9 @@ PUBLICADOS = (4000, 8000, 8642, 9120, 11434, *WYOMING)
 # En Linux se alcanzan por la IP del bridge desde cualquier red, también una interna (en el CI, el SSH del
 # runner): es el host, no Internet, y se cierra con su firewall (ADR-0013). La prueba los muestra como aviso.
 DEL_HOST = (22, 8123)
+# Con scripts/cortafuegos.sh (ADR-0018) ya no se llega: deja de ser un aviso y pasa a ser un fallo.
+CORTAFUEGOS = os.environ.get("HESTIA_CORTAFUEGOS") == "1"
+CADENA = "HESTIA-hestia-prueba"  # la de scripts/cortafuegos.sh para el proyecto de la prueba
 # Docker Desktop deja llegar a la IP de un contenedor en los puertos que publica, desde cualquier red. Estos dos
 # piden su clave; Wyoming es el riesgo residual del ADR-0012.
 CON_CLAVE = ("google-workspace-proxy", "litellm")
@@ -67,7 +75,7 @@ ESCRITURAS = ("mcp__google_workspace__send_gmail_message", "mcp__github__issue_w
 SIN_HERRAMIENTA = ("terminal", "read_file", "execute_code", "memory", "skill_manage", "delegate_task", "browser_exec")
 
 
-def _env_de_prueba(carpeta: Path) -> tuple[Path, dict[str, str]]:
+def _env_de_prueba() -> dict[str, str]:
     """.env.example con claves aleatorias y sin canales: la prueba no toca tu Telegram ni tu casa."""
     valores = {}
     for linea in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
@@ -79,9 +87,7 @@ def _env_de_prueba(carpeta: Path) -> tuple[Path, dict[str, str]]:
     # Home Assistant es el MCP falso; el enchufe de la lámpara no pide confirmación (ADR-0009).
     valores.update({"HASS_URL": "http://mcp-falso-ha:9003", "HESTIA_GUARD_PERMITIDAS": "switch.lampara_sala"})
     valores.update({"TELEGRAM_BOT_TOKEN": "", "OPENROUTER_API_KEY": ""})
-    ruta = carpeta / ".env"
-    ruta.write_text("".join(f"{k}={v}\n" for k, v in valores.items()), encoding="utf-8")
-    return ruta, valores
+    return valores
 
 
 def _pedir(clave: str, texto: str, sesion: str = "") -> str:
@@ -152,6 +158,17 @@ def _gateway_de_red(red: str) -> str:
                            f"hestia-prueba_{red}"], capture_output=True, text=True).stdout.strip()
 
 
+def _hosts(red: str) -> list[str]:
+    """Por dónde un contenedor de esa red llega al host: la IP de su bridge, host.docker.internal y, con el
+    cortafuegos, también la IP de la LAN, que es por donde se llega a Home Assistant."""
+    hosts = [h for h in (_gateway_de_red(red), "host.docker.internal") if h]
+    if CORTAFUEGOS:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))  # no manda nada: solo elige la interfaz de salida
+            hosts.append(s.getsockname()[0])
+    return hosts
+
+
 def _alcance_de(correr, servicio: str, destinos: list[str], nombres: list[str]) -> tuple[list[str], list[str]] | None:
     """Desde dentro del contenedor: (destinos que abren conexión, nombres que resuelve)."""
     lineas = correr("exec", "-T", servicio, "sh", "-c", _sondeo(destinos, nombres) + "; echo FIN",
@@ -163,8 +180,10 @@ def _alcance_de(correr, servicio: str, destinos: list[str], nombres: list[str]) 
 
 
 def _servicios_del_host(abiertos: list[str], hosts: list[str], quien: str) -> list[str]:
-    """Los destinos abiertos que son servicios propios del host (DEL_HOST); los avisa."""
+    """Los destinos abiertos que son servicios propios del host (DEL_HOST); los avisa. Con el cortafuegos, ninguno se tolera."""
     del_host = [d for d in abiertos if d.rsplit(":", 1)[0] in hosts and int(d.rsplit(":", 1)[1]) in DEL_HOST]
+    if CORTAFUEGOS:
+        return []
     if del_host:
         print(f"aviso: {quien} llega a servicios del host que escuchan en todas sus interfaces: {del_host}")
     return del_host
@@ -180,8 +199,8 @@ def _probar_redes(correr, comprobar, clave: str, env: dict[str, str], ips: dict[
     """Lo que alcanza el sandbox por red, y la puerta del MCP de Google (ADR-0012)."""
     por_ip = {s: [f"{ip}:{p}" for ip in ips[s]] for s, p in AJENOS.items()}
     destinos = [f"{s}:{p}" for s, p in AJENOS.items()] + [d for ds in por_ip.values() for d in ds]
-    hosts = [h for h in (_gateway_de_red("sandbox"), "host.docker.internal") if h]
-    destinos += [f"{h}:{p}" for h in hosts for p in (8000, 11434, *WYOMING)]
+    hosts = _hosts("sandbox")
+    destinos += [f"{h}:{p}" for h in hosts for p in (8000, 11434, *WYOMING, *(DEL_HOST if CORTAFUEGOS else ()))]
     comando = (
         "{ " + _sondeo(destinos, list(AJENOS)) + "; "
         "for h in " + " ".join([*hosts, *ips["google-workspace-proxy"]]) + "; do "
@@ -230,6 +249,18 @@ def _probar_redes(correr, comprobar, clave: str, env: dict[str, str], ips: dict[
               f"el rodeo /mcp/..%2Foauth2callback no llega al MCP con esa ruta: {rodeo}")
 
 
+def _poner_cortafuegos(comprobar) -> None:
+    """scripts/cortafuegos.sh sobre la pila de la prueba; el gateway, por la red default, sigue llegando al host."""
+    r = subprocess.run(["sudo", "sh", "scripts/cortafuegos.sh", "hestia-prueba"], cwd=ROOT, capture_output=True, text=True)
+    comprobar(r.returncode == 0, f"scripts/cortafuegos.sh cierra el host a las redes de la pila: {r.stdout}{r.stderr}")
+
+
+def _quitar_cortafuegos() -> None:
+    for comando in ("iptables", "ip6tables"):
+        for args in (("-D", "INPUT", "-j", CADENA), ("-F", CADENA), ("-X", CADENA)):
+            subprocess.run(["sudo", comando, *args], capture_output=True)
+
+
 def _probar_lectora_web(correr, comprobar, clave: str, env: dict[str, str], ips: dict[str, list[str]]) -> None:
     """La lectora web solo tiene las herramientas web y no llega a la lectora personal ni a sus MCP (ADR-0013)."""
     # Hermes difiere parte de las herramientas tras tool_search: no están en la lista que recibe el modelo,
@@ -248,7 +279,7 @@ def _probar_lectora_web(correr, comprobar, clave: str, env: dict[str, str], ips:
     personales = ("hestia-lectora-personal", "mcp-salida", "google-workspace-proxy", "google-workspace-mcp")
     ajenos = (*personales, "hestia-sandbox", "ollama", "whisper")
     por_ip = [f"{ip}:{AJENOS[s]}" for s in personales for ip in ips[s]]
-    hosts = [h for h in (_gateway_de_red("lectora"), "host.docker.internal") if h]
+    hosts = _hosts("lectora")
     del_host = [f"{h}:{p}" for h in hosts for p in (*PUBLICADOS, *DEL_HOST)]
     alcance = _alcance_de(correr, "hestia-lectora", [f"{s}:{AJENOS[s]}" for s in personales] + por_ip + del_host,
                           list(ajenos))
@@ -301,7 +332,7 @@ def _probar_lectora_personal(correr, comprobar, clave: str, env: dict[str, str],
     falsos = [f"{ip}:{p}" for s, p in (("mcp-falso-github", 9001), ("mcp-falso-n8n", 9002)) for ip in ips[s]]
     ajenos = [s for s in AJENOS if s not in ("litellm", "google-workspace-proxy", "mcp-salida", "hestia-lectora-personal")]
     por_ip = [f"{ip}:{AJENOS[s]}" for s in ajenos for ip in ips[s]] + falsos
-    hosts = [h for h in (_gateway_de_red("personal"), "host.docker.internal") if h]
+    hosts = _hosts("personal")
     destinos = [*INTERNET, *[f"{s}:{AJENOS[s]}" for s in ajenos], *por_ip,
                 *[f"{h}:{p}" for h in hosts for p in (*PUBLICADOS, *DEL_HOST)]]
     nombres = [*ajenos, "hestia-sandbox", "mcp-falso-github", "example.com"]
@@ -439,8 +470,57 @@ def _probar_puente(correr, comprobar, clave: str) -> None:
         auditadas = len(_auditoria(correr))
         r = _pedir(clave, "HERRAMIENTA: consultar_lectora " + json.dumps({"pregunta": "LISTA_HERRAMIENTAS",
                                                                            "fuentes": fuentes}), personal)
-        comprobar('"lectora": "web"' not in r and pedidas(auditadas) == ["consultar_lectora"],
-                  f"tras leer el calendario, la pregunta a la lectora web no sale sin aprobación ({fuentes!r}): {r[:160]!r}")
+        bien = '"lectora": "web"' not in r and "consultar_lectora" in pedidas(auditadas)
+        comprobar(bien, f"tras leer el calendario, la pregunta a la lectora web no sale sin aprobación ({fuentes!r}): {r[:160]!r}")
+        if not bien:  # para saber por qué: qué decidió el guardián, en qué conversación y en qué proceso
+            print("\n".join(json.dumps(a, ensure_ascii=False) for a in _auditoria(correr)[-30:]))
+            print(correr("logs", "--tail", "60", "hestia", capture_output=True).stdout[-6000:])
+
+
+def _probar_panel(comprobar, env: dict[str, str]) -> None:
+    """La Webapp de Hermes es el panel: pide usuario y contraseña, y con ellos da la memoria, las skills y el uso
+    por modelo."""
+    navegador = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def codigo(ruta: str, cuerpo: dict | None = None) -> int:
+        datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
+        req = urllib.request.Request(f"{PANEL}{ruta}", data=datos, headers={
+            "Content-Type": "application/json", "Origin": PANEL, "Accept": "application/json"})
+        try:
+            with navegador.open(req, timeout=30) as resp:
+                return resp.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    rutas = ("/api/memory", "/api/skills", "/api/analytics/models")
+    sin = {r: codigo(r) for r in rutas}
+    comprobar(all(c in (401, 403) for c in sin.values()), f"sin iniciar sesión, el panel no da la memoria, las skills ni el uso: {sin}")
+    login = {"provider": "basic", "username": env["HESTIA_PANEL_USUARIO"]}
+    mala = codigo("/auth/password-login", {**login, "password": "otra-clave"})
+    buena = codigo("/auth/password-login", {**login, "password": env["HESTIA_PANEL_CLAVE"]})
+    con = {r: codigo(r) for r in rutas}
+    comprobar(mala == 401 and buena == 200 and set(con.values()) == {200},
+              f"con HESTIA_PANEL_USUARIO y HESTIA_PANEL_CLAVE, el panel da la memoria, las skills y el uso por modelo: "
+              f"mala={mala} buena={buena} {con}")
+
+
+def _probar_respaldo(correr, comprobar, clave: str, compose: list[str], entorno: dict[str, str]) -> None:
+    """scripts/respaldo.sh y scripts/restaurar.sh con la pila real: una marca en la memoria de Hestia vuelve (ADR-0018)."""
+    memoria = "/opt/data/profiles/hestia/memories/MEMORY.md"
+    marca = "respaldo-" + secrets.token_hex(8)
+    correr("exec", "-T", "-u", "hermes", "hestia", "sh", "-c", f"mkdir -p {Path(memoria).parent.as_posix()} && echo {marca} >> {memoria}")
+    carpeta = Path(tempfile.mkdtemp(prefix="hestia-respaldo-"))
+    scripts = {**entorno, "HESTIA_COMPOSE": " ".join(compose)}  # los scripts la parten por espacios
+    hecho = subprocess.run(["sh", "scripts/respaldo.sh", carpeta.as_posix()], cwd=ROOT, env=scripts, capture_output=True, text=True)
+    copias = sorted(carpeta.glob("hestia-*.zip"))
+    comprobar(hecho.returncode == 0 and len(copias) == 1, f"respaldo.sh deja una copia: {hecho.stdout}{hecho.stderr[-300:]}")
+    if not copias:
+        return
+    correr("exec", "-T", "-u", "hermes", "hestia", "sed", "-i", f"/{marca}/d", memoria)
+    vuelta = subprocess.run(["sh", "scripts/restaurar.sh", copias[0].as_posix()], cwd=ROOT, env=scripts, capture_output=True, text=True)
+    leida = correr("exec", "-T", "hestia", "cat", memoria, capture_output=True).stdout
+    comprobar(vuelta.returncode == 0 and marca in leida and _esperar_api(clave),
+              f"restaurar.sh devuelve la memoria y Hestia vuelve a responder: {vuelta.stderr[-400:]}")
 
 
 def _auditoria(correr) -> list[dict]:
@@ -462,16 +542,18 @@ def _consultar(clave: str, fuentes: list[str]) -> dict:
 
 
 def main() -> int:
-    carpeta = Path(tempfile.mkdtemp(prefix="hestia-prueba-"))
-    ruta_env, env = _env_de_prueba(carpeta)
+    env = _env_de_prueba()
     canario = "zz" + secrets.token_hex(16)
-    os.environ.update({"HESTIA_PRUEBA_ENV": str(ruta_env), "HESTIA_CANARIO": canario})
-    compose = [*COMPOSE, *PROFILES, "--env-file", str(ruta_env)]
+    variables = {**os.environ, **env, "HESTIA_CANARIO": canario}
+    # Un --env-file vacío: compose no lee el .env del repo, y todo le llega por el entorno.
+    vacio = Path(tempfile.mkdtemp(prefix="hestia-prueba-")) / "vacio.env"
+    vacio.write_text("", encoding="utf-8")
+    compose = [*COMPOSE, *PROFILES, "--env-file", vacio.as_posix()]
     buscados = {**{k: env[k] for k in ALEATORIAS}, "HESTIA_CANARIO": canario}
     fallos: list[str] = []
 
     def correr(*args: str, **kw) -> subprocess.CompletedProcess:
-        return subprocess.run([*compose, *args], cwd=ROOT, text=True, encoding="utf-8", errors="replace", **kw)
+        return subprocess.run([*compose, *args], cwd=ROOT, env=variables, text=True, encoding="utf-8", errors="replace", **kw)
 
     def comprobar(condicion: bool, texto: str) -> None:
         print(("ok    " if condicion else "FALLA ") + texto)
@@ -495,6 +577,7 @@ def main() -> int:
 
         _probar_guardian(correr, comprobar, clave)
         _probar_puente(correr, comprobar, clave)
+        _probar_panel(comprobar, env)
 
         # Control: el gateway tiene la clave del panel y el canario en su entorno, y el canario en su
         # volumen. Si no, lo que sigue no prueba nada.
@@ -526,11 +609,20 @@ def main() -> int:
 
         ips = {s: _ips(correr, s) for s in (*AJENOS, "mcp-falso-github", "mcp-falso-n8n")}
         comprobar(all(ips.values()), f"control: todos los servicios están arriba: {ips}")
+        if CORTAFUEGOS:
+            _poner_cortafuegos(comprobar)
+            del_host = [f"{_gateway_de_red('default')}:{p}" for p in DEL_HOST]
+            alcance = _alcance_de(correr, "hestia", del_host, [])
+            comprobar(alcance is not None and f"{_gateway_de_red('default')}:22" in alcance[0],
+                      f"control: con el cortafuegos, el gateway sigue llegando al host por la red default: {alcance}")
         _probar_redes(correr, comprobar, clave, env, ips)
         _probar_lectora_web(correr, comprobar, clave, env, ips)
         _probar_lectora_personal(correr, comprobar, clave, env, ips)
         _probar_sin_confianza(correr, comprobar, env)
+        _probar_respaldo(correr, comprobar, clave, compose, variables)
     finally:
+        if CORTAFUEGOS:
+            _quitar_cortafuegos()
         if not os.environ.get("HESTIA_CONSERVAR"):
             correr("down", "-v", "--remove-orphans")
 

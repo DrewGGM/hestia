@@ -6,8 +6,9 @@
 secrets.yaml
 secrets.enc.env
 
-# Datos de runtime (memoria, sesiones, modelos)
+# Datos de runtime (memoria, sesiones, modelos) y copias de seguridad, que traen los .env
 data/
+respaldos/
 *.log
 
 # Python

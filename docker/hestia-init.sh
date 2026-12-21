@@ -19,8 +19,9 @@ del_agente="LITELLM_MASTER_KEY TELEGRAM_BOT_TOKEN TELEGRAM_ALLOWED_USERS TELEGRA
   WHATSAPP_ENABLED WHATSAPP_ALLOWED_USERS WHATSAPP_CLOUD_PHONE_NUMBER_ID WHATSAPP_CLOUD_ACCESS_TOKEN
   WHATSAPP_CLOUD_APP_SECRET WHATSAPP_CLOUD_VERIFY_TOKEN HASS_URL HASS_TOKEN HASS_HOME_CHANNEL
   HESTIA_GUARD_PERMITIDAS HESTIA_GUARD_SENSIBLES ELEVENLABS_API_KEY TZ"
-# Entre comillas simples, que Hermes lee tal cual: sin expandir $ ni cortar en #. Un valor con un salto de
-# línea o una comilla simple no pasa: podría agregar otra línea al .env del perfil.
+# Entre comillas simples, para que un # no corte el valor. Un valor con salto de línea, comilla simple,
+# barra invertida o ${ detiene la instalación: podría agregar otra línea al .env del perfil o cambiar al
+# leerse, y saltárselo dejaría, p. ej., sin HESTIA_GUARD_SENSIBLES al guardián.
 cr=$(printf '\r')
 nl='
 '
@@ -30,7 +31,9 @@ umask 077
     valor=$(printenv "$clave" || true)
     case "$valor" in
       "") ;;
-      *"$nl"*|*"$cr"*|*"'"*) echo "[hestia-init] $clave tiene un salto de línea o una comilla simple: no pasa al perfil" >&2 ;;
+      *"$nl"*|*"$cr"*|*"'"*|*\\*|*'${'*)
+        echo "[hestia-init] $clave tiene un salto de línea, una comilla simple, una barra invertida o \${: corrígelo en .env" >&2
+        exit 1 ;;
       *) printf "%s='%s'\n" "$clave" "$valor" ;;
     esac
   done

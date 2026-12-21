@@ -131,7 +131,16 @@ services:
     # Sin el repo ni /workspace: el gateway no los necesita, y los comandos del agente corren en el sandbox.
     volumes:
       - hermes-data:/opt/data
-    networks: [default, sandbox, lectora, personal]
+    networks:
+      # La ruta por omisión va por default: al host (Home Assistant con el profile home) llega desde esa red,
+      # que scripts/cortafuegos.sh no cierra (ADR-0018).
+      default:
+        gw_priority: 1
+      sandbox:
+      lectora:
+      personal:
+    # En Linux, host.docker.internal no existe sin esto: HASS_URL=http://host.docker.internal:8123 (profile home).
+    extra_hosts: ["host.docker.internal:host-gateway"]
     ports:
       - "127.0.0.1:8642:8642"           # API OpenAI-compatible (Home Assistant → Hestia)
       - "127.0.0.1:9120:9120"           # Webapp (pide usuario y contraseña)
@@ -254,7 +263,12 @@ services:
       OLLAMA_API_BASE: ${OLLAMA_API_BASE:-http://ollama:11434}
     volumes:
       - ./config/litellm/config.yaml:/app/config.yaml:ro
-    networks: [default, lectora, personal]
+    networks:
+      # La ruta por omisión por default, como el gateway: el cortafuegos del host cierra las otras (ADR-0018).
+      default:
+        gw_priority: 1
+      lectora:
+      personal:
     ports:
       - "127.0.0.1:4000:4000"           # doctor.sh y Hestia en el PC; pide LITELLM_MASTER_KEY
     # La imagen no trae curl; este es el healthcheck del compose oficial de LiteLLM.
