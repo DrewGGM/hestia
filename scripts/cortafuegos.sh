@@ -25,7 +25,9 @@ preparar() {  # $1: iptables o ip6tables
 }
 cerrar() {  # $1: iptables o ip6tables, $2: interfaz del bridge
   if [ "$1" = ip6tables ]; then  # el descubrimiento de vecinos no es ESTABLISHED: sin esto, la red pierde IPv6
-    ip6tables -A "$cadena" -i "$2" -p ipv6-icmp -m icmp6 --icmpv6-type 133:136 -j RETURN
+    for tipo in 133 134 135 136; do  # nf_tables no acepta un rango de tipos
+      ip6tables -A "$cadena" -i "$2" -p ipv6-icmp -m icmp6 --icmpv6-type "$tipo" -j RETURN
+    done
   fi
   "$1" -A "$cadena" -i "$2" -m conntrack ! --ctstate ESTABLISHED,RELATED -j REJECT
 }
